@@ -1,0 +1,27 @@
+rules_version = '2';
+// Only people signed in to Gaurav Textile's own Firebase project can read or change anything.
+// Sign-ins are made by the owner in the Firebase console (Authentication > Users); nobody can sign up.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+
+    match /challans/{id} {
+      allow read: if signedIn();
+      // a challan can be marked deleted but never removed, so the record stays
+      allow create, update: if signedIn();
+      allow delete: if false;
+    }
+    match /parties/{id} {
+      allow read, create, update: if signedIn();
+      allow delete: if false;
+    }
+    match /settings/{id} {
+      allow read, write: if signedIn();
+    }
+    match /log/{id} {
+      // history can be added to, never changed
+      allow read, create: if signedIn();
+      allow update, delete: if false;
+    }
+  }
+}
