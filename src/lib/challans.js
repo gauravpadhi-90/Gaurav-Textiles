@@ -7,7 +7,7 @@
 //   meters  finish meters of that lot (F.Meter on the bill)
 
 import { cleanMeters } from './money.js';
-import { cleanName, sameName } from './parties.js';
+import { cleanName, sameName, nameKey } from './parties.js';
 import { isDate } from './dates.js';
 
 const squash = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
@@ -117,4 +117,57 @@ export function partiesIn(list) {
   const out = [];
   for (const c of live(list)) if (!out.some((n) => sameName(n, c.party))) out.push(c.party);
   return out;
+}
+
+// ---- challan table: many challans typed as rows, one row per lot ----
+// A row: { no, date, party, lot, pch, quality, meters }. Rows with the same challan no.
+// make one challan; they must share the date and the party.
+// A row with no lot, party challan no. or meters is empty and left out (as in checkChallan).
+
+export const blankRow = (r = {}) => ({ no: r.no || '', date: r.date || '', party: r.party || '', lot: '', pch: '', quality: r.quality || '', meters: '' });
+
+export const rowIsEmpty = (r) => !squash(r.lot) && !squash(r.pch) && !squash(r.meters);
+
+// Returns { groups: [{ rows: [index], challan, ok, warnings }], errors: { index: { field: key } } }.
+// A group is ok when its challan passes checkChallan and no row in it has an error.
+export function checkTable(rows, list) {
+  const errors = {};
+  const bad = (i, field, key) => {
+    errors[i] = errors[i] || {};
+    if (!errors[i][field]) errors[i][field] = key;
+  };
+  const byNo = new Map();
+  (rows || []).forEach((r, i) => {
+    if (rowIsEmpty(r)) return;
+    const k = noKey(cleanNo(r.no));
+    if (!k) return bad(i, 'no', 'err.no');
+    if (!byNo.has(k)) byNo.set(k, []);
+    byNo.get(k).push(i);
+  });
+
+  const lotsSeen = new Map(); // lot key -> challan no. key, across the whole table
+  const groups = [];
+  for (const [k, idx] of byNo) {
+    const first = rows[idx[0]];
+    for (const i of idx.slice(1)) {
+      if (rows[i].date !== first.date) bad(i, 'date', 'err.tblDate');
+      if (nameKey(rows[i].party) !== nameKey(first.party)) bad(i, 'party', 'err.tblParty');
+    }
+    const form = { no: first.no, date: first.date, party: first.party, lots: idx.map((i) => ({ lot: rows[i].lot, pch: rows[i].pch, quality: rows[i].quality, meters: rows[i].meters })) };
+    const res = checkChallan(form, list);
+    for (const [field, key] of Object.entries(res.errors)) {
+      const m = /^(lot|quality|meters)(\d+)$/.exec(field);
+      if (m) bad(idx[Number(m[2])], m[1], key);
+      else if (field !== 'lots') bad(idx[0], field, key);
+    }
+    idx.forEach((i) => {
+      const lk = noKey(cleanNo(rows[i].lot));
+      if (!lk) return;
+      if (lotsSeen.has(lk) && lotsSeen.get(lk) !== k) bad(i, 'lot', 'err.tblLotTwice');
+      else lotsSeen.set(lk, k);
+    });
+    const ok = idx.every((i) => !errors[i]);
+    groups.push({ rows: idx, challan: res.challan, ok, warnings: res.warnings });
+  }
+  return { groups, errors };
 }

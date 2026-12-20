@@ -6,6 +6,8 @@ import { findParty } from '../lib/parties.js';
 import { nice } from '../lib/dates.js';
 import { meters, cleanMeters } from '../lib/money.js';
 import { route, go, say, confirmBox, Sheet, Field, Empty, PageHead, Seg } from './common.jsx';
+import { remember, lastUsed } from './lastChallan.js';
+import { ChallanTable } from './ChallanTable.jsx';
 
 export function ChallanRow({ c }) {
   return (
@@ -36,12 +38,15 @@ export function Challans() {
     if (show === 'done') l = l.filter((c) => c.bill);
     return l;
   }, [all, q, show]);
-  const editing = id && id !== 'new' ? all.find((c) => c.id === id) : null;
+  const editing = id && id !== 'new' && id !== 'table' ? all.find((c) => c.id === id) : null;
   const open = all.filter((c) => !c.bill).length;
 
   return (
     <section class="page">
       <PageHead title={t('ch.title')}>
+        <button class="btn" onClick={() => go('challans/table')}>
+          ▦ {t('ch.table')}
+        </button>
         <button class="btn primary" onClick={() => go('challans/new')}>
           + {t('ch.new')}
         </button>
@@ -65,6 +70,7 @@ export function Challans() {
         {!list.length ? <Empty>{all.length ? t('ch.noMatch') : t('ch.none')}</Empty> : null}
       </div>
       {id === 'new' ? <ChallanForm onClose={() => go('challans')} /> : null}
+      {id === 'table' ? <ChallanTable onClose={() => go('challans')} /> : null}
       {editing ? <ChallanForm editing={editing} onClose={() => go('challans')} /> : null}
     </section>
   );
@@ -211,22 +217,4 @@ function ChallanForm({ editing, onClose }) {
       </div>
     </Sheet>
   );
-}
-
-// The next challan usually has the same date, party and quality as the last one typed.
-const LAST = 'gt-last-challan';
-function remember(form) {
-  try {
-    const l = form.lots.filter((x) => x.quality);
-    localStorage.setItem(LAST, JSON.stringify({ date: form.date, party: form.party.trim(), quality: l.length ? l[l.length - 1].quality.toUpperCase() : '' }));
-  } catch (e) {
-    /* ignore */
-  }
-}
-function lastUsed() {
-  try {
-    return JSON.parse(localStorage.getItem(LAST)) || null;
-  } catch (e) {
-    return null;
-  }
 }

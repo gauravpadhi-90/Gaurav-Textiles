@@ -4,7 +4,7 @@
 import { signal, computed } from '@preact/signals';
 import { firebaseConfig } from '../config.js';
 import { createLocalStore } from './local.js';
-import { checkChallan, live, byNewest, totalMeters } from '../lib/challans.js';
+import { checkChallan, checkTable, live, byNewest, totalMeters } from '../lib/challans.js';
 import { billsToMake, billsMade, DEFAULT_SETTINGS } from '../lib/bills.js';
 import { cleanName, cleanGroup, cleanGstin, gstinOk, findParty, sameName, withRate, nameKey, byName, rateLists, groupsOf } from '../lib/parties.js';
 import { checkItem, withAutoItems, findItem } from '../lib/items.js';
@@ -109,6 +109,34 @@ export async function saveChallan(form, editing, okLots = []) {
     logEntry(editing ? 'challan.edit' : 'challan.add', `${res.challan.no} · ${res.challan.party} · ${totalMeters(res.challan)} m`),
   ]);
   return { ...res, id };
+}
+
+// Saves the good challans of the table in one go. Rows with a mistake stay, with errors.
+// A lot already on an older challan is a warning: that challan waits until the lot is in okLots.
+// Returns { saved: [row index], count, errors, warnings: [{ key, lot }] }.
+export async function saveChallanTable(rows, okLots = []) {
+  const { groups, errors } = checkTable(rows, db.value.challans);
+  const saved = [];
+  const warnings = [];
+  const writes = [];
+  let count = 0;
+  for (const g of groups) {
+    if (!g.ok) continue;
+    const waiting = g.warnings.filter((w) => !okLots.includes(w.lot));
+    if (waiting.length) {
+      warnings.push(...waiting);
+      continue;
+    }
+    const party = findParty(db.value.parties, g.challan.party);
+    if (party) g.challan.party = party.name;
+    writes.push({ col: 'challans', id: store.newId(), data: { ...g.challan, by: who(), at: '__now__', createdBy: who() } });
+    writes.push(logEntry('challan.add', `${g.challan.no} · ${g.challan.party} · ${totalMeters(g.challan)} m`));
+    saved.push(...g.rows);
+    count++;
+  }
+  // Firestore takes up to 500 writes in one batch.
+  for (let i = 0; i < writes.length; i += 400) await send(writes.slice(i, i + 400));
+  return { saved, count, errors, warnings };
 }
 
 export async function deleteChallan(c) {

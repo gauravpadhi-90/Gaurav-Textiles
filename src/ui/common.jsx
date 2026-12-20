@@ -62,7 +62,7 @@ export function Confirm() {
 }
 
 // ---- sheet (slides up on phone, centred panel on big screen) ----
-export function Sheet({ title, onClose, children, wide }) {
+export function Sheet({ title, onClose, children, wide, full }) {
   const ref = useRef();
   useEffect(() => {
     const k = (e) => e.key === 'Escape' && onClose();
@@ -77,7 +77,7 @@ export function Sheet({ title, onClose, children, wide }) {
   }, []);
   return (
     <div class="scrim" onClick={onClose}>
-      <div class={'sheet' + (wide ? ' wide' : '')} ref={ref} role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
+      <div class={'sheet' + (wide ? ' wide' : '') + (full ? ' full' : '')} ref={ref} role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <header class="sheet-head">
           <h2>{title}</h2>
           <button class="icon-btn" aria-label={t('close')} onClick={onClose}>

@@ -707,6 +707,17 @@ textarea:focus {
   .sheet.wide {
     width: 880px;
   }
+  .sheet.full {
+    width: min(1500px, 96vw);
+    max-height: 94vh;
+  }
+}
+@media (max-width: 699px) {
+  .sheet.full {
+    max-height: 100vh;
+    height: 100vh;
+    border-radius: 0;
+  }
 }
 .sheet-head {
   display: flex;
@@ -933,4 +944,104 @@ button.pill {
   border-bottom: 0;
   padding-top: 6px;
   padding-bottom: 6px;
+}
+
+/* ---------- challan table ---------- */
+.tbl-help {
+  margin: 0 0 10px;
+}
+.ctable-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  -webkit-overflow-scrolling: touch;
+}
+.ctable {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 1060px;
+}
+.ctable th {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  text-align: left;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-2);
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.ctable td {
+  padding: 3px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.ctable tr.new-ch td {
+  border-top: 2px solid #c8cbe3;
+}
+.ctable tr:first-child td {
+  border-top: 0;
+}
+.ctable input {
+  min-height: 38px;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+.ctable td.bad input {
+  border-color: var(--bad);
+  background: #fdf1ef;
+}
+.ctable .n {
+  width: 34px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.ctable .c-no {
+  width: 90px;
+}
+.ctable .c-date {
+  width: 150px;
+}
+.ctable .c-party {
+  min-width: 200px;
+}
+.ctable .c-lot,
+.ctable .c-pch {
+  width: 100px;
+}
+.ctable .c-quality {
+  min-width: 170px;
+}
+.ctable .c-meters {
+  width: 110px;
+}
+.ctable td.c-meters input {
+  text-align: right;
+}
+.ctable .c-rate {
+  width: 110px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.ctable .x {
+  width: 40px;
+}
+.ctable .x .icon-btn {
+  width: 34px;
+  height: 34px;
+  font-size: 0.85rem;
+}
+.rate-ok {
+  color: var(--ok);
+  font-weight: 600;
+}
+.rate-warn {
+  color: var(--warn);
+  font-weight: 600;
+}
+.tbl-add {
+  margin-top: 10px;
 }
