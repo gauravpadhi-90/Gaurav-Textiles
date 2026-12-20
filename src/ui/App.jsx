@@ -6,6 +6,7 @@ import { Home } from './Home.jsx';
 import { Challans } from './Challans.jsx';
 import { Bills } from './Bills.jsx';
 import { Parties } from './Parties.jsx';
+import { Items } from './Items.jsx';
 import { Reports } from './Reports.jsx';
 import { More } from './More.jsx';
 
@@ -14,6 +15,7 @@ const PAGES = [
   { id: 'challans', icon: '▤', C: Challans },
   { id: 'bills', icon: '₹', C: Bills },
   { id: 'parties', icon: '◎', C: Parties },
+  { id: 'items', icon: '▦', C: Items },
   { id: 'reports', icon: '▥', C: Reports },
   { id: 'more', icon: '⋯', C: More },
 ];

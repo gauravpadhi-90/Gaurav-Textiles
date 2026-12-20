@@ -1,11 +1,14 @@
-// Parties and their rate per finish meter.
-// A party: { id, name, gstin, address, rates: [{ from, rate }], qualityRates: { quality: [{ from, rate }] } }
-// A rate counts from its date on, until a newer one starts. A quality rate, when there is one, beats
-// the party's own rate for that quality.
+// Parties and their rates. A party: { id, name, gstin, address, group, itemRates }
+//   itemRates: { itemKey: [{ from, rate, at, by }] }  one list per item, oldest first.
+// A rate counts from its date on, until a newer one starts. There is no rate for "all items":
+// a party with no rate for an item gets none, and its bill waits until one is set.
+// Old records kept quality rates as qualityRates (same shape); they are read the same way.
+// Old party-wide rates ("all qualities") are no longer used.
 
 const squash = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 
 export const cleanName = (s) => squash(s).slice(0, 80);
+export const cleanGroup = (s) => squash(s).slice(0, 60);
 export const nameKey = (s) => squash(s).toLowerCase();
 export const sameName = (a, b) => !!nameKey(a) && nameKey(a) === nameKey(b);
 
@@ -20,27 +23,40 @@ export const gstinOk = (g) => /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(
 export const HOME_STATE = '24';
 export const stateOf = (gstin) => (/^\d{2}/.test(gstin || '') ? gstin.slice(0, 2) : HOME_STATE);
 
+const byFrom = (a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0);
+
 function pick(list, date) {
   let found = null;
-  for (const r of [...(list || [])].sort((a, b) => (a.from < b.from ? -1 : 1))) if (r.from <= date) found = r;
-  return found ? Number(found.rate) : null;
+  for (const r of [...(list || [])].sort(byFrom)) if (r.from <= date) found = r;
+  return found;
 }
 
-// The rate per meter for a party and quality on a date, or null when none is set yet.
-export function rateOn(party, quality, date) {
+// Every item rate list of a party, old quality rates included: { itemKey: [rates] }.
+export function rateLists(party) {
+  const out = {};
+  for (const [k, list] of Object.entries((party && party.qualityRates) || {})) out[k] = [...list];
+  for (const [k, list] of Object.entries((party && party.itemRates) || {})) out[k] = [...list];
+  for (const k of Object.keys(out)) out[k].sort(byFrom);
+  return out;
+}
+
+// The rate a party pays for an item on a date: { from, rate, at, by } or null when none is set.
+export function rateRecord(party, item, date) {
   if (!party) return null;
-  const q = party.qualityRates && party.qualityRates[nameKey(quality)];
-  const byQuality = pick(q, date);
-  if (byQuality != null) return byQuality;
-  return pick(party.rates, date);
+  return pick(rateLists(party)[nameKey(item)], date);
+}
+
+export function rateOn(party, item, date) {
+  const r = rateRecord(party, item, date);
+  return r ? Number(r.rate) : null;
 }
 
 // A rate list with a new rate from a date (one already from that date is replaced), oldest first.
-export function withRate(list, from, rate) {
+export function withRate(list, from, rate, extra = {}) {
   return (list || [])
     .filter((r) => r.from !== from)
-    .concat({ from, rate: Math.round(Number(rate) * 100) / 100 })
-    .sort((a, b) => (a.from < b.from ? -1 : 1));
+    .concat({ from, rate: Math.round(Number(rate) * 100) / 100, ...extra })
+    .sort(byFrom);
 }
 
 export function findParty(parties, name) {
@@ -49,4 +65,11 @@ export function findParty(parties, name) {
 
 export function byName(a, b) {
   return a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
+}
+
+// Group names in use, sorted.
+export function groupsOf(parties) {
+  const m = new Map();
+  for (const p of parties || []) if (p.group && !m.has(nameKey(p.group))) m.set(nameKey(p.group), p.group);
+  return [...m.values()].sort((a, b) => a.localeCompare(b));
 }

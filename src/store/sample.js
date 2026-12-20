@@ -9,10 +9,16 @@ export function sampleData() {
     return d.toISOString().slice(0, 10);
   };
   const from = addMonths(monthOf(today), -6) + '-01';
+  const r = (rate) => [{ from, rate, at: Date.now() - 30 * 864e5, by: 'sample' }];
   const parties = {
-    p1: { name: 'Shree Ganesh Fabrics', gstin: '24AAACS1234K1Z5', address: 'Ring Road, Surat', rates: [{ from, rate: 1.6 }], qualityRates: {} },
-    p2: { name: 'Laxmi Silk Mills', gstin: '24AAFCL5678M1Z2', address: 'Sachin GIDC, Surat', rates: [{ from, rate: 1.55 }], qualityRates: { 'georgette viscose': [{ from, rate: 1.75 }] } },
-    p3: { name: 'Om Textiles', gstin: '27AAHFO9012P1Z8', address: 'Bhiwandi', rates: [{ from, rate: 1.7 }], qualityRates: {} },
+    p1: { name: 'Shree Ganesh Fabrics', group: 'Ganesh Group', gstin: '24AAACS1234K1Z5', address: 'Ring Road, Surat', itemRates: { 'shantun viscose': r(1.6), 'rayon slub': r(1.6) } },
+    p4: { name: 'Shree Ganesh Silk', group: 'Ganesh Group', gstin: '24AAACS1234K2Z4', address: 'Ring Road, Surat', itemRates: { 'shantun viscose': r(1.6) } },
+    p2: { name: 'Laxmi Silk Mills', gstin: '24AAFCL5678M1Z2', address: 'Sachin GIDC, Surat', itemRates: { 'georgette viscose': r(1.75), 'rayon slub': r(1.55) } },
+    p3: { name: 'Om Textiles', gstin: '27AAHFO9012P1Z8', address: 'Bhiwandi', itemRates: { 'rayon slub': r(1.7) } },
+  };
+  const items = {
+    i1: { name: 'SHANTUN VISCOSE', code: 'SV', unit: 'm', kind: 'service', hsn: '9988', gst: 5 },
+    i2: { name: 'GEORGETTE VISCOSE', code: 'GV', unit: 'm', kind: 'service', hsn: '9988', gst: 5 },
   };
   const q = ['SHANTUN VISCOSE', 'GEORGETTE VISCOSE', 'RAYON SLUB'];
   const rows = [
@@ -39,5 +45,5 @@ export function sampleData() {
     };
     if (ago >= 5) challans[id].bill = { id: 'B' + id, no: 'Fy26-27/' + (80 + i), date: day(ago - 1), by: 'sample' };
   });
-  return { challans, parties, settings: { gst: 5, hsn: '9988', qualities: q }, log: {} };
+  return { challans, parties, items, settings: { gst: 5, hsn: '9988', qualities: q }, log: {} };
 }

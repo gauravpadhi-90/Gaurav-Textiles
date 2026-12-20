@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { t } from '../i18n.js';
-import { challans, parties, settings } from '../store/index.js';
+import { challans, parties } from '../store/index.js';
 import { monthOf, niceMonth, addMonths, todayIST, dmy } from '../lib/dates.js';
 import { findParty, rateOn, nameKey } from '../lib/parties.js';
 import { lineAmount, inr, meters } from '../lib/money.js';
@@ -34,16 +34,23 @@ export function Reports() {
   };
   const byParty = group((r) => nameKey(r.c.party), (r) => r.c.party);
   const byQuality = group((r) => nameKey(r.l.quality), (r) => r.l.quality);
+  // Firms of one company are added up under their group; a firm with no group stands alone.
+  const groupOf = (r) => {
+    const p = findParty(ps, r.c.party);
+    return p && p.group ? p.group : '';
+  };
+  const byGroup = group((r) => nameKey(groupOf(r) || r.c.party), (r) => groupOf(r) || r.c.party);
+  const hasGroups = ps.some((p) => p.group);
   const total = rows.reduce((s, r) => s + Number(r.l.meters), 0);
   const value = rows.reduce((s, r) => s + r.amount, 0);
 
   function csv() {
-    const head = ['Challan', 'Date', 'Party', 'Lot', 'Party challan', 'Quality', 'Meters', 'Rate', 'Amount', 'Bill no', 'Bill date'];
+    const head = ['Challan', 'Date', 'Party', 'Group', 'Lot', 'Party challan', 'Quality', 'Meters', 'Rate', 'Amount', 'Bill no', 'Bill date'];
     const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
     const lines = [head.join(',')];
     for (const r of rows)
       lines.push(
-        [r.c.no, dmy(r.c.date), r.c.party, r.l.lot, r.l.pch, r.l.quality, r.l.meters, r.rate ?? '', r.rate == null ? '' : (r.amount / 100).toFixed(2), r.c.bill ? r.c.bill.no : '', r.c.bill ? dmy(r.c.bill.date) : '']
+        [r.c.no, dmy(r.c.date), r.c.party, groupOf(r), r.l.lot, r.l.pch, r.l.quality, r.l.meters, r.rate ?? '', r.rate == null ? '' : (r.amount / 100).toFixed(2), r.c.bill ? r.c.bill.no : '', r.c.bill ? dmy(r.c.bill.date) : '']
           .map(q)
           .join(','),
       );
@@ -81,11 +88,12 @@ export function Reports() {
             </div>
             <div class="stat">
               <span class="stat-label">
-                {t('rp.value')} ({settings.value.gst}% GST extra)
+                {t('rp.value')} ({t('rp.gstExtra')})
               </span>
               <b class="stat-value">{inr(value, { decimals: 0 })}</b>
             </div>
           </div>
+          {hasGroups ? <Table title={t('rp.byGroup')} rows={byGroup} /> : null}
           <Table title={t('rp.byParty')} rows={byParty} />
           <Table title={t('rp.byQuality')} rows={byQuality} />
         </>

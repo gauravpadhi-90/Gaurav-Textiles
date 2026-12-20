@@ -1,14 +1,18 @@
 import { useState } from 'preact/hooks';
 import { t } from '../i18n.js';
-import { parties, db, qualities, saveParty, removeRate } from '../store/index.js';
+import { parties, db, items, groups, saveParty, removeRate } from '../store/index.js';
 import { partiesIn } from '../lib/challans.js';
-import { findParty, rateOn, stateOf, HOME_STATE } from '../lib/parties.js';
+import { findParty, rateLists, rateRecord, stateOf, HOME_STATE, nameKey } from '../lib/parties.js';
+import { findItem, unitLabel } from '../lib/items.js';
 import { todayIST, nice } from '../lib/dates.js';
-import { route, go, say, Sheet, Field, Empty, PageHead } from './common.jsx';
+import { route, go, say, confirmBox, Sheet, Field, Empty, PageHead } from './common.jsx';
+
+const NO_GROUP = '';
 
 export function Parties() {
   const list = parties.value;
   const { id } = route.value;
+  const [groupPick, setGroupPick] = useState('*');
   const loose = partiesIn(db.value.challans).filter((n) => !findParty(list, n));
   const today = todayIST();
   let editing = null;
@@ -16,6 +20,13 @@ export function Parties() {
   const isNew = id === 'new' || id.startsWith('new:');
   if (isNew) newName = id.slice(4);
   else if (id) editing = list.find((p) => p.id === id) || null;
+
+  // Parties shown under their group; firms with no group come last.
+  const gs = groups.value;
+  const shown = list.filter((p) => groupPick === '*' || nameKey(p.group || '') === nameKey(groupPick));
+  const sections = [...gs, NO_GROUP]
+    .map((g) => ({ g, ps: shown.filter((p) => nameKey(p.group || '') === nameKey(g)) }))
+    .filter((s) => s.ps.length);
 
   return (
     <section class="page">
@@ -34,46 +45,73 @@ export function Parties() {
           ))}
         </div>
       ) : null}
-      <div class="card list">
-        {list.map((p) => {
-          const r = rateOn(p, '', today);
-          const extra = Object.keys(p.qualityRates || {}).length;
-          return (
-            <a class="row-item" href={'#/parties/' + encodeURIComponent(p.id)}>
-              <span class="avatar">{p.name.slice(0, 1).toUpperCase()}</span>
-              <span class="grow">
-                <b>{p.name}</b>
-                <small>
-                  {p.gstin || 'GSTIN —'}
-                  {p.gstin && stateOf(p.gstin) !== HOME_STATE ? ' · IGST' : ''}
-                </small>
-              </span>
-              <span class="right">
-                {r != null ? <b>₹ {r.toFixed(2)}/m</b> : <span class="tag wait">{t('pt.noRate')}</span>}
-                {extra ? <small>+{extra} {t('ch.quality')}</small> : null}
-              </span>
-            </a>
-          );
-        })}
-        {!list.length ? <Empty>{t('pt.none')}</Empty> : null}
-      </div>
+      {gs.length ? (
+        <div class="pills" role="group" aria-label={t('pt.group')}>
+          <button class={'pill' + (groupPick === '*' ? ' on' : '')} onClick={() => setGroupPick('*')}>
+            {t('pt.allGroups')}
+          </button>
+          {gs.map((g) => (
+            <button class={'pill' + (groupPick === g ? ' on' : '')} onClick={() => setGroupPick(g)}>
+              {g}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {sections.map(({ g, ps }) => (
+        <>
+          {gs.length ? (
+            <h2 class="section-title">
+              {g || t('pt.noGroup')} <small>· {t('pt.firms', { n: ps.length })}</small>
+            </h2>
+          ) : null}
+          <div class="card list">
+            {ps.map((p) => {
+              const lists = rateLists(p);
+              const withRate = Object.keys(lists).filter((k) => rateRecord(p, k, today)).length;
+              return (
+                <a class="row-item" href={'#/parties/' + encodeURIComponent(p.id)}>
+                  <span class="avatar">{p.name.slice(0, 1).toUpperCase()}</span>
+                  <span class="grow">
+                    <b>{p.name}</b>
+                    <small>
+                      {p.gstin || 'GSTIN —'}
+                      {p.gstin && stateOf(p.gstin) !== HOME_STATE ? ' · IGST' : ''}
+                    </small>
+                  </span>
+                  <span class="right">
+                    {withRate ? <small>{t('pt.itemsWithRate', { n: withRate })}</small> : <span class="tag wait">{t('pt.noRate')}</span>}
+                  </span>
+                </a>
+              );
+            })}
+          </div>
+        </>
+      ))}
+      {!list.length ? (
+        <div class="card list">
+          <Empty>{t('pt.none')}</Empty>
+        </div>
+      ) : null}
       {id && (editing || isNew) ? <PartyForm editing={editing} name={newName} onClose={() => go('parties')} /> : null}
     </section>
   );
 }
 
 function PartyForm({ editing, name, onClose }) {
+  const want = route.value.extra ? decodeURIComponent(route.value.extra) : '';
   const [form, setForm] = useState({
     name: editing ? editing.name : name || '',
     gstin: editing ? editing.gstin || '' : '',
     address: editing ? editing.address || '' : '',
+    group: editing ? editing.group || '' : '',
     newRate: '',
     newRateFrom: todayIST(),
-    newRateQuality: '',
+    newRateItem: want || '',
   });
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const today = todayIST();
 
   async function save(e) {
     e.preventDefault();
@@ -91,67 +129,98 @@ function PartyForm({ editing, name, onClose }) {
     setBusy(false);
   }
 
-  const rateRows = [];
-  if (editing) {
-    for (const r of editing.rates || []) rateRows.push({ q: '', ...r });
-    for (const [q, list] of Object.entries(editing.qualityRates || {})) for (const r of list) rateRows.push({ q, ...r });
-  }
+  // Rate history per item: every rate with the date it counts from, and when and by whom it was set.
+  const lists = editing ? rateLists(editing) : {};
+  const keys = Object.keys(lists).sort();
+  const unitOf = (k) => unitLabel((findItem(items.value, k) || {}).unit);
 
   return (
-    <Sheet title={editing ? t('pt.edit') : t('pt.add')} onClose={onClose}>
+    <Sheet title={editing ? t('pt.edit') : t('pt.add')} onClose={onClose} wide>
       <form onSubmit={save}>
-        <Field label={t('pt.name')} error={errors.name}>
-          <input value={form.name} onInput={(e) => set('name', e.target.value)} />
-        </Field>
-        <Field label={t('pt.gstin')} error={errors.gstin}>
-          <input value={form.gstin} onInput={(e) => set('gstin', e.target.value.toUpperCase())} maxLength={15} autocapitalize="characters" />
-        </Field>
-        <Field label={t('pt.address')}>
-          <textarea rows={2} value={form.address} onInput={(e) => set('address', e.target.value)} />
-        </Field>
+        <div class="grid2">
+          <Field label={t('pt.name')} error={errors.name}>
+            <input value={form.name} onInput={(e) => set('name', e.target.value)} />
+          </Field>
+          <Field label={t('pt.group')} hint={t('pt.groupHint')}>
+            <input list="group-names" value={form.group} onInput={(e) => set('group', e.target.value)} autocomplete="off" />
+            <datalist id="group-names">
+              {groups.value.map((g) => (
+                <option value={g} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label={t('pt.gstin')} error={errors.gstin}>
+            <input value={form.gstin} onInput={(e) => set('gstin', e.target.value.toUpperCase())} maxLength={15} autocapitalize="characters" />
+          </Field>
+          <Field label={t('pt.address')}>
+            <input value={form.address} onInput={(e) => set('address', e.target.value)} />
+          </Field>
+        </div>
 
         <h3 class="sub">{t('pt.rates')}</h3>
-        {rateRows.length ? (
+        {keys.length ? (
           <div class="card list tight">
-            {rateRows
-              .sort((a, b) => (a.q === b.q ? (a.from < b.from ? 1 : -1) : a.q < b.q ? -1 : 1))
-              .map((r) => (
-                <div class="row-item">
-                  <span class="grow">
-                    <b>₹ {Number(r.rate).toFixed(2)}/m</b>
-                    <small>
-                      {r.q ? r.q.toUpperCase() : t('pt.anyQuality')} · {nice(r.from)}
-                    </small>
-                  </span>
-                  <button
-                    type="button"
-                    class="icon-btn"
-                    aria-label="✕"
-                    onClick={async () => {
-                      await removeRate(editing, r.q, r.from);
-                      onClose();
-                    }}
-                  >
-                    ✕
-                  </button>
+            {keys.map((k) => {
+              const now = rateRecord(editing, k, today);
+              return (
+                <div class="rate-item">
+                  <div class="rate-head">
+                    <b>{k.toUpperCase()}</b>
+                    {now ? (
+                      <span class="tag ok">
+                        {t('pt.today')}: ₹ {Number(now.rate).toFixed(2)}/{unitOf(k)}
+                      </span>
+                    ) : (
+                      <span class="tag wait">{t('pt.notYet')}</span>
+                    )}
+                  </div>
+                  {[...lists[k]].reverse().map((r) => (
+                    <div class="row-item">
+                      <span class="grow">
+                        <b>
+                          ₹ {Number(r.rate).toFixed(2)}/{unitOf(k)}
+                        </b>
+                        <small>
+                          {t('pt.fromDate', { date: nice(r.from) })}
+                          {r.at ? ' · ' + t('pt.setOn', { date: nice(new Date(r.at + 19800000).toISOString().slice(0, 10)), by: r.by || '—' }) : ''}
+                        </small>
+                      </span>
+                      <button
+                        type="button"
+                        class="icon-btn"
+                        aria-label={t('pt.removeRate')}
+                        title={t('pt.removeRate')}
+                        onClick={async () => {
+                          if (!(await confirmBox(t('pt.removeAsk'), t('pt.removeRate')))) return;
+                          await removeRate(editing, k, r.from);
+                          onClose();
+                        }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              );
+            })}
           </div>
-        ) : null}
+        ) : (
+          <p class="note">{t('pt.noRatesYet')}</p>
+        )}
         <div class="grid3">
-          <Field label={t('pt.addRate') + ' (₹/m)'} error={errors.newRate}>
+          <Field label={t('pt.rateItem')} error={errors.newRateItem}>
+            <select value={form.newRateItem} onChange={(e) => set('newRateItem', e.target.value)}>
+              <option value="">{t('pt.pickItem')}</option>
+              {items.value.map((i) => (
+                <option value={i.name}>{i.name}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label={t('pt.addRate') + ' (₹)'} error={errors.newRate}>
             <input inputmode="decimal" placeholder="1.60" value={form.newRate} onInput={(e) => set('newRate', e.target.value)} />
           </Field>
           <Field label={t('pt.rateFrom')} error={errors.newRateFrom}>
             <input type="date" value={form.newRateFrom} onInput={(e) => set('newRateFrom', e.target.value)} />
-          </Field>
-          <Field label={t('pt.qualityRate')}>
-            <select value={form.newRateQuality} onChange={(e) => set('newRateQuality', e.target.value)}>
-              <option value="">{t('pt.anyQuality')}</option>
-              {qualities.value.map((q) => (
-                <option value={q}>{q}</option>
-              ))}
-            </select>
           </Field>
         </div>
         <div class="row end">

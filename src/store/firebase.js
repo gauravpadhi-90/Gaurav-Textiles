@@ -2,7 +2,8 @@
 // Works offline: changes show at once and reach Firebase when the phone is online again.
 //
 //   challans/{id}   a delivery challan (see src/lib/challans.js)
-//   parties/{id}    a party and its rates (see src/lib/parties.js)
+//   parties/{id}    a party, its group and its rate per item (see src/lib/parties.js)
+//   items/{id}      the item master: name, code, unit, HSN, GST (see src/lib/items.js)
 //   settings/main   { gst, hsn, qualities: [] }
 //   log/{id}        change history: { action, what, by, at }
 
@@ -45,17 +46,18 @@ export function createFirebaseStore(config) {
     kind: 'firebase',
     newId: () => doc(collection(db, 'challans')).id,
     watch(cb, onError) {
-      const s = { ready: false, challans: [], parties: [], settings: null, log: [] };
+      const s = { ready: false, challans: [], parties: [], items: [], settings: null, log: [] };
       const got = new Set();
       const send = (part) => {
         got.add(part);
-        s.ready = got.size >= 3;
+        s.ready = got.size >= 4;
         cb({ ...s });
       };
       const err = (e) => onError && onError(e);
       const offs = [
         onSnapshot(collection(db, 'challans'), (q) => ((s.challans = q.docs.map(plain)), send('c')), err),
         onSnapshot(collection(db, 'parties'), (q) => ((s.parties = q.docs.map(plain)), send('p')), err),
+        onSnapshot(collection(db, 'items'), (q) => ((s.items = q.docs.map(plain)), send('i')), err),
         onSnapshot(doc(db, 'settings', 'main'), (d) => ((s.settings = d.exists() ? d.data() : null), send('s')), err),
         onSnapshot(query(collection(db, 'log'), orderBy('at', 'desc'), limit(300)), (q) => ((s.log = q.docs.map(plain)), cb({ ...s })), err),
       ];

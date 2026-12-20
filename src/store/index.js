@@ -6,11 +6,12 @@ import { firebaseConfig } from '../config.js';
 import { createLocalStore } from './local.js';
 import { checkChallan, live, byNewest, totalMeters } from '../lib/challans.js';
 import { billsToMake, billsMade, DEFAULT_SETTINGS } from '../lib/bills.js';
-import { cleanName, cleanGstin, gstinOk, findParty, sameName, withRate, nameKey, byName } from '../lib/parties.js';
+import { cleanName, cleanGroup, cleanGstin, gstinOk, findParty, sameName, withRate, nameKey, byName, rateLists, groupsOf } from '../lib/parties.js';
+import { checkItem, withAutoItems, findItem } from '../lib/items.js';
 import { cleanRate } from '../lib/money.js';
 import { isDate, todayIST } from '../lib/dates.js';
 
-export const db = signal({ ready: false, challans: [], parties: [], settings: null, log: [] });
+export const db = signal({ ready: false, challans: [], parties: [], items: [], settings: null, log: [] });
 export const user = signal(undefined); // undefined while checking, null when signed out
 export const online = signal(typeof navigator === 'undefined' ? true : navigator.onLine);
 export const loadError = signal('');
@@ -18,13 +19,18 @@ export const loadError = signal('');
 export const settings = computed(() => ({ ...DEFAULT_SETTINGS, qualities: [], ...(db.value.settings || {}) }));
 export const challans = computed(() => live(db.value.challans).sort(byNewest));
 export const parties = computed(() => [...db.value.parties].sort(byName));
-export const toMake = computed(() => billsToMake(db.value.challans, db.value.parties, settings.value));
-export const made = computed(() => billsMade(db.value.challans));
-export const qualities = computed(() => {
-  const out = [...(settings.value.qualities || [])];
-  for (const c of challans.value) for (const l of c.lots || []) if (l.quality && !out.some((q) => nameKey(q) === nameKey(l.quality))) out.push(l.quality);
-  return out;
+// Items: the saved item master, plus qualities seen in challans, old settings or old rates
+// that are not saved as items yet (they show as "not saved" with the default HSN and GST).
+export const items = computed(() => {
+  const names = [...(settings.value.qualities || [])];
+  for (const c of db.value.challans) for (const l of c.lots || []) if (l.quality) names.push(l.quality);
+  for (const p of db.value.parties) for (const k of Object.keys(p.qualityRates || {})) names.push(k);
+  return withAutoItems(db.value.items || [], names, settings.value);
 });
+export const qualities = computed(() => items.value.map((i) => i.name));
+export const groups = computed(() => groupsOf(db.value.parties));
+export const toMake = computed(() => billsToMake(db.value.challans, db.value.parties, settings.value, items.value));
+export const made = computed(() => billsMade(db.value.challans));
 
 let store = null;
 let stopWatch = null;
@@ -45,7 +51,7 @@ export async function start() {
     if (stopWatch) stopWatch();
     stopWatch = null;
     if (u) stopWatch = store.watch((s) => (db.value = s), (e) => (loadError.value = e.message || String(e)));
-    else db.value = { ready: false, challans: [], parties: [], settings: null, log: [] };
+    else db.value = { ready: false, challans: [], parties: [], items: [], settings: null, log: [] };
   });
 }
 
@@ -137,7 +143,8 @@ export async function undoBill(b) {
 
 // ---- parties ----
 
-// form: { name, gstin, address, newRate, newRateFrom, newRateQuality }
+// form: { name, gstin, address, group, newRate, newRateFrom, newRateItem }
+// A rate is always for one item. Each rate keeps when it was set and by whom (the rate history).
 export async function saveParty(form, editing) {
   const errors = {};
   const name = cleanName(form.name);
@@ -145,23 +152,32 @@ export async function saveParty(form, editing) {
   if (!name) errors.name = 'err.party';
   else if (db.value.parties.some((p) => sameName(p.name, name) && (!editing || p.id !== editing.id))) errors.name = 'pt.nameUsed';
   if (gstin && !gstinOk(gstin)) errors.gstin = 'pt.gstinBad';
-  let rates = (editing && editing.rates) || [];
-  let qualityRates = { ...((editing && editing.qualityRates) || {}) };
+  const itemRates = rateLists(editing);
   const rateText = String(form.newRate || '').trim();
+  let rateNote = '';
   if (rateText) {
     const rate = cleanRate(rateText);
     if (rate == null) errors.newRate = 'pt.rate';
     if (!isDate(form.newRateFrom)) errors.newRateFrom = 'err.date';
-    if (!errors.newRate && !errors.newRateFrom) {
-      const q = nameKey(form.newRateQuality || '');
-      if (q) qualityRates[q] = withRate(qualityRates[q], form.newRateFrom, rate);
-      else rates = withRate(rates, form.newRateFrom, rate);
+    const k = nameKey(form.newRateItem || '');
+    if (!k) errors.newRateItem = 'pt.pickItem';
+    if (!errors.newRate && !errors.newRateFrom && !errors.newRateItem) {
+      itemRates[k] = withRate(itemRates[k], form.newRateFrom, rate, { at: Date.now(), by: who() });
+      rateNote = ` · ${String(form.newRateItem).toUpperCase()} ₹${rate} from ${form.newRateFrom}`;
     }
   }
   if (Object.keys(errors).length) return { ok: false, errors };
   const id = editing ? editing.id : store.newId();
-  const data = { name, gstin, address: String(form.address || '').trim().slice(0, 200), rates, qualityRates, by: who(), at: '__now__' };
-  const writes = [{ col: 'parties', id, data }, logEntry('party.save', name)];
+  const data = {
+    name,
+    gstin,
+    address: String(form.address || '').trim().slice(0, 200),
+    group: cleanGroup(form.group),
+    itemRates,
+    by: who(),
+    at: '__now__',
+  };
+  const writes = [{ col: 'parties', id, data }, logEntry(rateNote ? 'rate.set' : 'party.save', name + rateNote)];
   // A renamed party: keep its unbilled challans on the new name, so their bill finds the rate.
   if (editing && !sameName(editing.name, name)) {
     for (const c of live(db.value.challans)) {
@@ -172,17 +188,49 @@ export async function saveParty(form, editing) {
   return { ok: true, id };
 }
 
-export async function removeRate(party, quality, from) {
-  const data = {};
-  if (quality) {
-    const q = { ...(party.qualityRates || {}) };
-    q[quality] = (q[quality] || []).filter((r) => r.from !== from);
-    if (!q[quality].length) delete q[quality];
-    data.qualityRates = q;
-  } else data.rates = (party.rates || []).filter((r) => r.from !== from);
-  const { id, ...rest } = party;
-  await send([{ col: 'parties', id, data: { ...rest, ...data, by: who(), at: '__now__' } }, logEntry('party.save', party.name)]);
+export async function removeRate(party, itemKey, from) {
+  const itemRates = rateLists(party);
+  itemRates[itemKey] = (itemRates[itemKey] || []).filter((r) => r.from !== from);
+  if (!itemRates[itemKey].length) delete itemRates[itemKey];
+  const { id, rates, qualityRates, ...rest } = party;
+  await send([
+    { col: 'parties', id, data: { ...rest, itemRates, by: who(), at: '__now__' } },
+    logEntry('rate.remove', `${party.name} · ${itemKey.toUpperCase()} from ${from}`),
+  ]);
 }
+
+// ---- items ----
+
+// Returns { ok, errors, id }. A new item may come from an unsaved (auto) one.
+export async function saveItem(form, editing) {
+  const saved = editing && !editing.auto ? editing : null;
+  const res = checkItem(form, items.value, saved ? saved.id : '');
+  if (!res.ok) return res;
+  const id = saved ? saved.id : store.newId();
+  const writes = [{ col: 'items', id, data: { ...res.item, by: who(), at: '__now__' } }, logEntry('item.save', `${res.item.name} · HSN ${res.item.hsn} · GST ${res.item.gst}%`)];
+  // A renamed item: move its unbilled challan lots and every party's rates to the new name.
+  if (saved && nameKey(saved.name) !== nameKey(res.item.name)) {
+    const oldK = nameKey(saved.name);
+    const newK = nameKey(res.item.name);
+    for (const c of live(db.value.challans)) {
+      if (c.bill || !(c.lots || []).some((l) => nameKey(l.quality) === oldK)) continue;
+      const lots = c.lots.map((l) => (nameKey(l.quality) === oldK ? { ...l, quality: res.item.name } : l));
+      writes.push({ col: 'challans', id: c.id, data: { lots }, merge: true });
+    }
+    for (const p of db.value.parties) {
+      const lists = rateLists(p);
+      if (!lists[oldK]) continue;
+      lists[newK] = [...(lists[newK] || []), ...lists[oldK]];
+      delete lists[oldK];
+      const { id: pid, rates, qualityRates, ...rest } = p;
+      writes.push({ col: 'parties', id: pid, data: { ...rest, itemRates: lists } });
+    }
+  }
+  await send(writes);
+  return { ok: true, errors: {}, id };
+}
+
+export const itemByName = (name) => findItem(items.value, name);
 
 // ---- settings ----
 
@@ -203,6 +251,6 @@ export async function saveSettings(form) {
 }
 
 export function backup() {
-  const { challans: c, parties: p, settings: s } = db.value;
-  return JSON.stringify({ app: 'gaurav-textile', at: new Date().toISOString(), challans: c, parties: p, settings: s }, null, 1);
+  const { challans: c, parties: p, items: i, settings: s } = db.value;
+  return JSON.stringify({ app: 'gaurav-textile', at: new Date().toISOString(), challans: c, parties: p, items: i, settings: s }, null, 1);
 }

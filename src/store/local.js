@@ -17,6 +17,7 @@ export function createLocalStore() {
   if (import.meta.env && import.meta.env.VITE_SAMPLE && !data.challans) data = sampleData();
   data.challans ||= {};
   data.parties ||= {};
+  data.items ||= {};
   data.settings ||= null;
   data.log ||= {};
   const watchers = new Set();
@@ -26,6 +27,7 @@ export function createLocalStore() {
     ready: true,
     challans: Object.entries(data.challans).map(([id, v]) => ({ id, ...copy(v) })),
     parties: Object.entries(data.parties).map(([id, v]) => ({ id, ...copy(v) })),
+    items: Object.entries(data.items).map(([id, v]) => ({ id, ...copy(v) })),
     settings: data.settings ? copy(data.settings) : null,
     log: Object.entries(data.log)
       .map(([id, v]) => ({ id, ...copy(v) }))
@@ -51,7 +53,7 @@ export function createLocalStore() {
       cb(state());
       return () => watchers.delete(cb);
     },
-    // writes: [{ col: 'challans'|'parties'|'log', id, data, merge? }] or { col: 'settings', data }
+    // writes: [{ col: 'challans'|'parties'|'items'|'log', id, data, merge? }] or { col: 'settings', data }
     async write(writes) {
       for (const w of writes) {
         const stamped = { ...w.data };

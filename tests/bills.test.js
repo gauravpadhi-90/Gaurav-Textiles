@@ -1,14 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { billsToMake, totals, tax, billsMade, forVyapar } from '../src/lib/bills.js';
-import { rateOn, withRate, gstinOk, stateOf } from '../src/lib/parties.js';
+import { rateOn, rateRecord, withRate, gstinOk, stateOf, groupsOf } from '../src/lib/parties.js';
+import { checkItem, withAutoItems } from '../src/lib/items.js';
 import { inr, cleanMeters, lineAmount } from '../src/lib/money.js';
 
 const party = {
   id: 'p1',
   name: 'SUN SIDDHI CREATION',
   gstin: '24ABKPC8425E1ZY',
-  rates: [{ from: '2026-04-01', rate: 1.6 }],
+  itemRates: { 'shantun viscose': [{ from: '2026-04-01', rate: 1.6 }] },
 };
 
 // The two challans behind the sample bill (Fy26-27/82, 25/06/2026).
@@ -59,12 +60,50 @@ test('billed and deleted challans are left out', () => {
   assert.equal(made[0].meters, 2813);
 });
 
-test('rates go by date, and a quality rate beats the party rate', () => {
-  const p = { ...party, rates: withRate(party.rates, '2026-07-01', 1.75), qualityRates: { crepe: [{ from: '2026-01-01', rate: 2 }] } };
+test('rates go by date, per party per item, with no rate for all items', () => {
+  const p = {
+    ...party,
+    rates: [{ from: '2026-01-01', rate: 9 }], // old party-wide rate: no longer used
+    itemRates: { 'shantun viscose': withRate(party.itemRates['shantun viscose'], '2026-07-01', 1.75, { at: 1, by: 'x' }) },
+    qualityRates: { crepe: [{ from: '2026-01-01', rate: 2 }] }, // old record shape still read
+  };
   assert.equal(rateOn(p, 'SHANTUN VISCOSE', '2026-06-30'), 1.6);
   assert.equal(rateOn(p, 'SHANTUN VISCOSE', '2026-07-01'), 1.75);
+  assert.equal(rateRecord(p, 'shantun viscose', '2026-07-02').by, 'x');
   assert.equal(rateOn(p, 'CREPE', '2026-06-30'), 2);
+  assert.equal(rateOn(p, 'RAYON SLUB', '2026-06-30'), null, 'no item rate means no rate');
   assert.equal(rateOn(p, 'SHANTUN VISCOSE', '2026-03-01'), null);
+});
+
+test('a bill waits and names each item that has no rate for that party', () => {
+  const list = [{ id: 'e', no: '270', date: '2026-06-27', party: 'Sun Siddhi Creation', lots: [{ lot: '1', quality: 'SHANTUN VISCOSE', meters: 10 }, { lot: '2', quality: 'RAYON SLUB', meters: 5 }] }];
+  const [b] = billsToMake(list, [party]);
+  assert.equal(b.missingRate, true);
+  assert.deepEqual(b.missing, ['RAYON SLUB']);
+});
+
+test('HSN and GST come from the item, and tax is worked out per GST rate', () => {
+  const p = { ...party, itemRates: { ...party.itemRates, 'printed saree': [{ from: '2026-01-01', rate: 100 }] } };
+  const items = withAutoItems([{ id: 'i1', name: 'PRINTED SAREE', unit: 'pcs', kind: 'goods', hsn: '5407', gst: 12 }], ['SHANTUN VISCOSE'], { gst: 5, hsn: '9988' });
+  const list = [{ id: 'f', no: '271', date: '2026-06-28', party: 'Sun Siddhi Creation', lots: [{ lot: '1', quality: 'SHANTUN VISCOSE', meters: 1000 }, { lot: '2', quality: 'Printed Saree', meters: 10 }] }];
+  const [b] = billsToMake(list, [p], { gst: 5, hsn: '9988' }, items);
+  assert.equal(b.lines[0].hsn, '9988');
+  assert.equal(b.lines[1].hsn, '5407');
+  assert.equal(b.lines[1].unit, 'pcs');
+  assert.deepEqual(b.gstParts.map((x) => [x.gst, x.taxable, x.cgst]), [[5, 160000, 4000], [12, 100000, 6000]]);
+  assert.equal(b.total, Math.round((160000 + 8000 + 100000 + 12000) / 100) * 100);
+  assert.equal(b.gst, 5, 'mixed rates: bill shows the default, parts carry each rate');
+});
+
+test('items: checks, unsaved qualities come in with defaults, groups list', () => {
+  assert.equal(checkItem({ name: '', hsn: '9988', gst: '5' }, []).errors.name, 'it.needName');
+  assert.equal(checkItem({ name: 'x', hsn: '12', gst: '5' }, []).errors.hsn, 'it.hsnBad');
+  assert.equal(checkItem({ name: 'x', hsn: '9988', gst: '7' }, []).errors.gst, 'it.gstBad');
+  assert.equal(checkItem({ name: 'crepe', hsn: '9988', gst: '5' }, [{ id: 'a', name: 'CREPE' }]).errors.name, 'it.nameUsed');
+  assert.deepEqual(checkItem({ name: ' crepe ', hsn: '9988', gst: '5', unit: 'pcs' }, []).item, { name: 'CREPE', code: '', unit: 'pcs', kind: 'service', hsn: '9988', gst: 5 });
+  const all = withAutoItems([{ id: 'a', name: 'CREPE', hsn: '5407', gst: 12 }], ['crepe', 'Rayon  slub'], { gst: 5, hsn: '9988' });
+  assert.deepEqual(all.map((i) => [i.name, !!i.auto, i.gst]), [['CREPE', false, 12], ['RAYON SLUB', true, 5]]);
+  assert.deepEqual(groupsOf([{ group: 'Ganesh' }, { group: 'ganesh' }, {}, { group: 'Alpha' }]), ['Alpha', 'Ganesh']);
 });
 
 test('a party outside Gujarat pays IGST', () => {

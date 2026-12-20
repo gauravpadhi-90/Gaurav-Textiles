@@ -48,7 +48,7 @@ function BillCard({ bill: b, onMark }) {
         <span class="grow">
           <b>{b.party}</b>
           <small>
-            {nice(b.date)} · {b.challans.map((c) => '#' + c.no).join(', ')} · {b.lines.length} {t('bill.lines')} · {meters(b.meters)} m
+            {nice(b.date)} · {b.challans.map((c) => '#' + c.no).join(', ')} · {b.lines.length} {t('bill.lines')} · {meters(b.meters)}
           </small>
         </span>
         <span class="right">
@@ -58,8 +58,12 @@ function BillCard({ bill: b, onMark }) {
       </button>
       {b.missingRate ? (
         <div class="banner warn">
-          {t('bill.missingRate')}{' '}
-          <a href={'#/parties/' + encodeURIComponent(b.partyRec ? b.partyRec.id : 'new:' + b.party)}>{t('bill.addRate')} →</a>
+          {t('bill.missingRate')}:{' '}
+          {b.missing.map((item) => (
+            <a class="pill" href={'#/parties/' + encodeURIComponent(b.partyRec ? b.partyRec.id : 'new:' + b.party) + '/' + encodeURIComponent(item)}>
+              + {item}
+            </a>
+          ))}
         </div>
       ) : null}
       {open ? <BillLines bill={b} /> : null}
@@ -87,7 +91,7 @@ function BillLines({ bill: b }) {
             <th>LOT</th>
             <th>{t('bill.chNo')}</th>
             <th>CH Date</th>
-            <th class="num">F.Meter</th>
+            <th class="num">{t('bill.qty')}</th>
             <th class="num">{t('bill.rate')}</th>
             <th class="num">{t('bill.amount')}</th>
           </tr>
@@ -101,7 +105,9 @@ function BillLines({ bill: b }) {
               <td>{l.lot}</td>
               <td>{l.ch}</td>
               <td>{dmy(l.chDate)}</td>
-              <td class="num">{meters(l.meters)}</td>
+              <td class="num">
+                {meters(l.meters)} {l.unit === 'pcs' ? 'pcs' : 'm'}
+              </td>
               <td class="num">{l.rate == null ? '—' : l.rate.toFixed(2)}</td>
               <td class="num">{l.rate == null ? '—' : inr(l.amount, { sign: false })}</td>
             </tr>
@@ -112,24 +118,26 @@ function BillLines({ bill: b }) {
         <dl class="sums">
           <dt>{t('bill.taxable')}</dt>
           <dd>{inr(b.taxable)}</dd>
-          {b.interState ? (
-            <>
-              <dt>
-                {t('bill.igst')} {b.gst}%
-              </dt>
-              <dd>{inr(b.igst)}</dd>
-            </>
-          ) : (
-            <>
-              <dt>
-                {t('bill.cgst')} {b.gst / 2}%
-              </dt>
-              <dd>{inr(b.cgst)}</dd>
-              <dt>
-                {t('bill.sgst')} {b.gst / 2}%
-              </dt>
-              <dd>{inr(b.sgst)}</dd>
-            </>
+          {b.gstParts.map((p) =>
+            b.interState ? (
+              <>
+                <dt>
+                  {t('bill.igst')} {p.gst}%
+                </dt>
+                <dd>{inr(p.igst)}</dd>
+              </>
+            ) : (
+              <>
+                <dt>
+                  {t('bill.cgst')} {p.gst / 2}%
+                </dt>
+                <dd>{inr(p.cgst)}</dd>
+                <dt>
+                  {t('bill.sgst')} {p.gst / 2}%
+                </dt>
+                <dd>{inr(p.sgst)}</dd>
+              </>
+            ),
           )}
           <dt>{t('bill.roundOff')}</dt>
           <dd>{inr(b.roundOff)}</dd>

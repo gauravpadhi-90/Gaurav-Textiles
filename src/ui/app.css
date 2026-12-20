@@ -899,3 +899,38 @@ th {
   margin: 20px 0 14px;
   font-size: 1.2rem;
 }
+
+/* ---------- groups and item rates ---------- */
+button.pill {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+}
+.pill.on {
+  background: var(--brand);
+  color: #fff;
+}
+.section-title small {
+  font-weight: 400;
+  color: var(--muted, #6b6f8a);
+  font-size: 0.85rem;
+}
+.rate-item {
+  border-bottom: 1px solid var(--line, #e4e5f0);
+}
+.rate-item:last-child {
+  border-bottom: 0;
+}
+.rate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px 2px;
+}
+.rate-item .row-item {
+  border-bottom: 0;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
