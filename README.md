@@ -60,11 +60,9 @@ https://gauravpadhi-90.github.io/Gaurav-Textiles/
 On a phone, open that link and use **Install app** (More screen), or on iPhone Share >
 Add to Home Screen. It then opens full screen like an app and starts without signal.
 
-## Shared data (one-time)
+## Shared data
 
-Until Firebase is set up, each phone keeps its own data (trial mode). To share one set of
-data between all phones and the office PC:
-
-1. Create a Firebase project for Gaurav Textile. Turn on Firestore and Email/Password sign-in,
-   and add the staff sign-in under Authentication > Users.
-2. Put the web app's config in `src/config.js` and publish `firestore.rules`.
+Firebase project `gaurav-textile` (Firestore in Mumbai, free Spark plan) holds the data for all
+phones and the office PC. Its config is in `src/config.js`; `firestore.rules` is published in the
+Firebase console (Firestore > Rules). Sign-ins are added by the owner under Authentication > Users;
+nobody can sign up from the app.
