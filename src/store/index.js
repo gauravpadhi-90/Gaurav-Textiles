@@ -28,6 +28,17 @@ export const items = computed(() => {
   return withAutoItems(db.value.items || [], names, settings.value);
 });
 export const qualities = computed(() => items.value.map((i) => i.name));
+// The qualities to offer on a challan for a party: only the items that party has a rate for.
+// A party with no rate yet (or a new party) gets the whole list, so a challan can still be typed.
+export function qualitiesFor(partyName) {
+  const p = findParty(db.value.parties, partyName);
+  if (!p) return qualities.value;
+  const keys = new Set(Object.entries(rateLists(p)).filter(([, l]) => l && l.length).map(([k]) => k));
+  if (!keys.size) return qualities.value;
+  const names = items.value.filter((i) => keys.has(nameKey(i.name))).map((i) => i.name);
+  for (const k of keys) if (!names.some((n) => nameKey(n) === k)) names.push(k.toUpperCase());
+  return names.sort((a, b) => a.localeCompare(b));
+}
 export const groups = computed(() => groupsOf(db.value.parties));
 export const toMake = computed(() => billsToMake(db.value.challans, db.value.parties, settings.value, items.value));
 export const made = computed(() => billsMade(db.value.challans));

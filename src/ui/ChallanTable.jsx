@@ -3,7 +3,7 @@
 // device until it is saved, so closing the table loses nothing.
 import { useState, useMemo, useEffect, useRef } from 'preact/hooks';
 import { t } from '../i18n.js';
-import { parties, qualities, saveChallanTable, nextChallanNo, db } from '../store/index.js';
+import { parties, qualitiesFor, saveChallanTable, nextChallanNo, db } from '../store/index.js';
 import { blankRow, rowIsEmpty, noKey, cleanNo, partiesIn } from '../lib/challans.js';
 import { findParty, rateOn } from '../lib/parties.js';
 import { todayIST } from '../lib/dates.js';
@@ -50,6 +50,7 @@ function nextNo(rows) {
 
 export function ChallanTable({ onClose }) {
   const [rows, setRows] = useState(() => loadDraft() || [firstRow()]);
+  const [qParty, setQParty] = useState(""); // whose qualities the quality list offers: the row being typed
   const [errors, setErrors] = useState({});
   const [warnings, setWarnings] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -162,7 +163,7 @@ export function ChallanTable({ onClose }) {
         ))}
       </datalist>
       <datalist id="tbl-quality-names">
-        {qualities.value.map((q) => (
+        {qualitiesFor(qParty).map((q) => (
           <option value={q} />
         ))}
       </datalist>
@@ -200,7 +201,7 @@ export function ChallanTable({ onClose }) {
                     {cell('party', 2, { list: 'tbl-party-names' })}
                     {cell('lot', 3, { inputmode: 'numeric' })}
                     {cell('pch', 4, { inputmode: 'numeric' })}
-                    {cell('quality', 5, { list: 'tbl-quality-names' })}
+                    {cell('quality', 5, { list: 'tbl-quality-names', onFocus: () => setQParty(r.party) })}
                     {cell('meters', 6, { inputmode: 'decimal' })}
                     <td class="c-rate">
                       <RateCell row={r} />

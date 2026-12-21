@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'preact/hooks';
 import { t } from '../i18n.js';
-import { challans, parties, qualities, saveChallan, deleteChallan, blankChallan, db } from '../store/index.js';
+import { challans, parties, qualitiesFor, saveChallan, deleteChallan, blankChallan, db } from '../store/index.js';
 import { search, totalMeters, partiesIn } from '../lib/challans.js';
 import { findParty } from '../lib/parties.js';
 import { nice } from '../lib/dates.js';
@@ -158,7 +158,7 @@ function ChallanForm({ editing, onClose }) {
 
         <h3 class="sub">{t('ch.lots')}</h3>
         <datalist id="quality-names">
-          {qualities.value.map((q) => (
+          {qualitiesFor(form.party).map((q) => (
             <option value={q} />
           ))}
         </datalist>
