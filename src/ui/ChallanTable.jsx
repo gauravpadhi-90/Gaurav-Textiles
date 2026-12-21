@@ -3,13 +3,14 @@
 // device until it is saved, so closing the table loses nothing.
 import { useState, useMemo, useEffect, useRef } from 'preact/hooks';
 import { t } from '../i18n.js';
-import { parties, qualitiesFor, saveChallanTable, nextChallanNo, db } from '../store/index.js';
+import { parties, saveChallanTable, nextChallanNo, db } from '../store/index.js';
 import { blankRow, rowIsEmpty, noKey, cleanNo, partiesIn } from '../lib/challans.js';
 import { findParty, rateOn } from '../lib/parties.js';
 import { todayIST } from '../lib/dates.js';
 import { meters, cleanMeters } from '../lib/money.js';
 import { say, confirmBox, Sheet } from './common.jsx';
 import { remember, lastUsed } from './lastChallan.js';
+import { QualitySelect } from './QualitySelect.jsx';
 
 const DRAFT = 'gt-challan-table';
 const COLS = ['no', 'date', 'party', 'lot', 'pch', 'quality', 'meters'];
@@ -50,7 +51,6 @@ function nextNo(rows) {
 
 export function ChallanTable({ onClose }) {
   const [rows, setRows] = useState(() => loadDraft() || [firstRow()]);
-  const [qParty, setQParty] = useState(""); // whose qualities the quality list offers: the row being typed
   const [errors, setErrors] = useState({});
   const [warnings, setWarnings] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -162,11 +162,6 @@ export function ChallanTable({ onClose }) {
           <option value={n} />
         ))}
       </datalist>
-      <datalist id="tbl-quality-names">
-        {qualitiesFor(qParty).map((q) => (
-          <option value={q} />
-        ))}
-      </datalist>
       <fieldset disabled={busy}>
         <div class="ctable-wrap" ref={box}>
           <table class="ctable">
@@ -201,7 +196,9 @@ export function ChallanTable({ onClose }) {
                     {cell('party', 2, { list: 'tbl-party-names' })}
                     {cell('lot', 3, { inputmode: 'numeric' })}
                     {cell('pch', 4, { inputmode: 'numeric' })}
-                    {cell('quality', 5, { list: 'tbl-quality-names', onFocus: () => setQParty(r.party) })}
+                    <td class={'c-quality' + (err.quality ? ' bad' : '')} title={err.quality ? t(err.quality) : ''}>
+                      <QualitySelect data-cell={`${i}-5`} party={r.party} value={r.quality} onPick={(q) => edit(i, 'quality', q)} onKeyDown={(e) => onKey(e, i, 5)} />
+                    </td>
                     {cell('meters', 6, { inputmode: 'decimal' })}
                     <td class="c-rate">
                       <RateCell row={r} />

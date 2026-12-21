@@ -984,12 +984,14 @@ button.pill {
 .ctable tr:first-child td {
   border-top: 0;
 }
-.ctable input {
+.ctable input,
+.ctable select {
   min-height: 38px;
   padding: 6px 8px;
   border-radius: 8px;
 }
-.ctable td.bad input {
+.ctable td.bad input,
+.ctable td.bad select {
   border-color: var(--bad);
   background: #fdf1ef;
 }

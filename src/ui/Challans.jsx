@@ -1,8 +1,9 @@
 import { useState, useMemo } from 'preact/hooks';
 import { t } from '../i18n.js';
-import { challans, parties, qualitiesFor, saveChallan, deleteChallan, blankChallan, db } from '../store/index.js';
+import { challans, parties, saveChallan, deleteChallan, blankChallan, db } from '../store/index.js';
 import { search, totalMeters, partiesIn } from '../lib/challans.js';
 import { findParty } from '../lib/parties.js';
+import { QualitySelect } from './QualitySelect.jsx';
 import { nice } from '../lib/dates.js';
 import { meters, cleanMeters } from '../lib/money.js';
 import { route, go, say, confirmBox, Sheet, Field, Empty, PageHead, Seg } from './common.jsx';
@@ -157,11 +158,6 @@ function ChallanForm({ editing, onClose }) {
         </div>
 
         <h3 class="sub">{t('ch.lots')}</h3>
-        <datalist id="quality-names">
-          {qualitiesFor(form.party).map((q) => (
-            <option value={q} />
-          ))}
-        </datalist>
         <div class="lots">
           {form.lots.map((l, i) => (
             <div class="lot">
@@ -173,7 +169,7 @@ function ChallanForm({ editing, onClose }) {
                 <input inputmode="numeric" value={l.pch} onInput={(e) => setLot(i, 'pch', e.target.value)} />
               </Field>
               <Field label={t('ch.quality')} error={errors['quality' + i]}>
-                <input list="quality-names" value={l.quality} onInput={(e) => setLot(i, 'quality', e.target.value)} autocomplete="off" />
+                <QualitySelect party={form.party} value={l.quality} onPick={(q) => setLot(i, 'quality', q)} />
               </Field>
               <Field label={t('ch.meters')} error={errors['meters' + i]}>
                 <input inputmode="decimal" value={l.meters} onInput={(e) => setLot(i, 'meters', e.target.value)} />
