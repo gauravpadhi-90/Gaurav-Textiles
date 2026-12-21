@@ -973,6 +973,23 @@ button.pill {
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
+.ctable th.movable {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.ctable th.movable .grip {
+  color: var(--muted);
+  margin-right: 2px;
+}
+.ctable th.dragging {
+  opacity: 0.45;
+}
+.ctable th.drop-here {
+  box-shadow: inset 0 -3px 0 var(--brand-2);
+  background: #eef0fb;
+}
 .ctable td {
   padding: 3px;
   border-bottom: 1px solid var(--line);

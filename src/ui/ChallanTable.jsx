@@ -15,6 +15,36 @@ import { QualitySelect } from './QualitySelect.jsx';
 const DRAFT = 'gt-challan-table';
 const COLS = ['no', 'date', 'party', 'lot', 'pch', 'quality', 'meters'];
 const LOT_COL = COLS.indexOf('lot');
+// Columns he can drag to a new place (# and ✕ stay put). The order is kept on this device.
+const ORDER_KEY = 'gt-challan-cols';
+const MOVABLE = ['no', 'date', 'party', 'lot', 'pch', 'quality', 'meters', 'rate'];
+const HEAD = { no: 'tbl.no', date: 'ch.date', party: 'ch.party', lot: 'ch.lot', pch: 'tbl.pch', quality: 'ch.quality', meters: 'ch.meters', rate: 'tbl.rate' };
+
+function loadOrder() {
+  try {
+    const o = JSON.parse(localStorage.getItem(ORDER_KEY));
+    if (Array.isArray(o) && o.length === MOVABLE.length && MOVABLE.every((k) => o.includes(k))) return o;
+  } catch (e) {
+    /* ignore */
+  }
+  return MOVABLE;
+}
+function saveOrder(o) {
+  try {
+    if (o.join() === MOVABLE.join()) localStorage.removeItem(ORDER_KEY);
+    else localStorage.setItem(ORDER_KEY, JSON.stringify(o));
+  } catch (e) {
+    /* ignore */
+  }
+}
+// Moves column `from` to where column `to` is now.
+export function moveCol(order, from, to) {
+  if (from === to || !order.includes(from) || !order.includes(to)) return order;
+  const o = order.filter((k) => k !== from);
+  const at = order.indexOf(to) > order.indexOf(from) ? o.indexOf(to) + 1 : o.indexOf(to);
+  o.splice(at, 0, from);
+  return o;
+}
 
 function loadDraft() {
   try {
@@ -51,12 +81,52 @@ function nextNo(rows) {
 
 export function ChallanTable({ onClose }) {
   const [rows, setRows] = useState(() => loadDraft() || [firstRow()]);
+  const [order, setOrder] = useState(loadOrder);
+  const [drag, setDrag] = useState(null); // { from, over } while a column is being dragged
   const [errors, setErrors] = useState({});
   const [warnings, setWarnings] = useState([]);
   const [busy, setBusy] = useState(false);
   const box = useRef();
 
   useEffect(() => saveDraft(rows), [rows]);
+  useEffect(() => saveOrder(order), [order]);
+
+  // Drag a column by its heading (finger or mouse); drop it on another heading.
+  const dragging = !!drag;
+  useEffect(() => {
+    if (!dragging) return;
+    const colAt = (e) => {
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const th = el && el.closest && el.closest('th[data-col]');
+      return th ? th.getAttribute('data-col') : null;
+    };
+    const move = (e) => {
+      const over = colAt(e);
+      if (over) setDrag((d) => (d && d.over !== over ? { ...d, over } : d));
+      // Near the edge of the table, scroll it so far columns can be reached.
+      const wrap = box.current;
+      if (wrap) {
+        const r = wrap.getBoundingClientRect();
+        if (e.clientX > r.right - 40) wrap.scrollLeft += 20;
+        else if (e.clientX < r.left + 40) wrap.scrollLeft -= 20;
+      }
+      e.preventDefault();
+    };
+    const up = () => {
+      setDrag((d) => {
+        if (d && d.over) setOrder((o) => moveCol(o, d.from, d.over));
+        return null;
+      });
+    };
+    window.addEventListener('pointermove', move, { passive: false });
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+  }, [dragging]);
 
   const partyNames = useMemo(() => {
     const names = parties.value.map((p) => p.name);
@@ -110,7 +180,9 @@ export function ChallanTable({ onClose }) {
   function onKey(e, r, c) {
     if (e.key !== 'Enter') return;
     e.preventDefault();
-    if (c < COLS.length - 1) return focusCell(r, c + 1);
+    const typed = order.filter((k) => COLS.includes(k)); // boxes in the order he sees them
+    const at = typed.indexOf(COLS[c]);
+    if (at < typed.length - 1) return focusCell(r, COLS.indexOf(typed[at + 1]));
     if (r < rows.length - 1) return focusCell(r + 1, LOT_COL);
     addLot();
   }
@@ -168,14 +240,20 @@ export function ChallanTable({ onClose }) {
             <thead>
               <tr>
                 <th class="n">#</th>
-                <th class="c-no">{t('tbl.no')}</th>
-                <th class="c-date">{t('ch.date')}</th>
-                <th class="c-party">{t('ch.party')}</th>
-                <th class="c-lot">{t('ch.lot')}</th>
-                <th class="c-pch">{t('tbl.pch')}</th>
-                <th class="c-quality">{t('ch.quality')}</th>
-                <th class="c-meters">{t('ch.meters')}</th>
-                <th class="c-rate">{t('tbl.rate')}</th>
+                {order.map((k) => (
+                  <th
+                    data-col={k}
+                    class={'c-' + k + ' movable' + (drag && drag.from === k ? ' dragging' : '') + (drag && drag.over === k && drag.from !== k ? ' drop-here' : '')}
+                    title={t('tbl.dragCol')}
+                    onPointerDown={(e) => {
+                      if (e.button > 0) return;
+                      e.preventDefault();
+                      setDrag({ from: k, over: k });
+                    }}
+                  >
+                    <span class="grip" aria-hidden="true">⠿</span> {t(HEAD[k])}
+                  </th>
+                ))}
                 <th class="x" />
               </tr>
             </thead>
@@ -191,18 +269,25 @@ export function ChallanTable({ onClose }) {
                 return (
                   <tr class={startsChallan ? 'new-ch' : ''}>
                     <td class="n">{i + 1}</td>
-                    {cell('no', 0, { inputmode: 'numeric' })}
-                    {cell('date', 1, { type: 'date' })}
-                    {cell('party', 2, { list: 'tbl-party-names' })}
-                    {cell('lot', 3, { inputmode: 'numeric' })}
-                    {cell('pch', 4, { inputmode: 'numeric' })}
-                    <td class={'c-quality' + (err.quality ? ' bad' : '')} title={err.quality ? t(err.quality) : ''}>
-                      <QualitySelect data-cell={`${i}-5`} party={r.party} value={r.quality} onPick={(q) => edit(i, 'quality', q)} onKeyDown={(e) => onKey(e, i, 5)} />
-                    </td>
-                    {cell('meters', 6, { inputmode: 'decimal' })}
-                    <td class="c-rate">
-                      <RateCell row={r} />
-                    </td>
+                    {order.map((k) => {
+                      if (k === 'no') return cell('no', 0, { inputmode: 'numeric' });
+                      if (k === 'date') return cell('date', 1, { type: 'date' });
+                      if (k === 'party') return cell('party', 2, { list: 'tbl-party-names' });
+                      if (k === 'lot') return cell('lot', 3, { inputmode: 'numeric' });
+                      if (k === 'pch') return cell('pch', 4, { inputmode: 'numeric' });
+                      if (k === 'meters') return cell('meters', 6, { inputmode: 'decimal' });
+                      if (k === 'quality')
+                        return (
+                          <td class={'c-quality' + (err.quality ? ' bad' : '')} title={err.quality ? t(err.quality) : ''}>
+                            <QualitySelect data-cell={`${i}-5`} party={r.party} value={r.quality} onPick={(q) => edit(i, 'quality', q)} onKeyDown={(e) => onKey(e, i, 5)} />
+                          </td>
+                        );
+                      return (
+                        <td class="c-rate">
+                          <RateCell row={r} />
+                        </td>
+                      );
+                    })}
                     <td class="x">
                       <button type="button" class="icon-btn" aria-label={t('tbl.removeRow')} title={t('tbl.removeRow')} onClick={() => removeRow(i)}>
                         ✕
@@ -222,6 +307,9 @@ export function ChallanTable({ onClose }) {
             {t('tbl.addChallan')}
           </button>
           <span class="grow" />
+          <button type="button" class="btn ghost" disabled={order.join() === MOVABLE.join()} onClick={() => setOrder(MOVABLE)}>
+            {t('tbl.resetCols')}
+          </button>
           <button type="button" class="btn ghost danger" onClick={clearAll}>
             {t('tbl.clear')}
           </button>
