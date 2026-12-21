@@ -97,6 +97,15 @@ export function billsToMake(challans, parties, settings = DEFAULT_SETTINGS, item
   return out.sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.party.localeCompare(b.party)));
 }
 
+// A bill for challans picked by hand (Assign bill): lines, tax and total, or the items with no rate.
+export function billFor(challans, partyRec, settings = DEFAULT_SETTINGS, items = []) {
+  const gst = Number(settings.gst ?? DEFAULT_SETTINGS.gst);
+  const lines = linesFor(challans, partyRec, settings, items);
+  const interState = stateOf(partyRec && partyRec.gstin) !== HOME_STATE;
+  const missing = [...new Set(lines.filter((l) => l.rate == null).map((l) => l.item))];
+  return { lines, missing, missingRate: missing.length > 0, interState, ...totals(lines, gst, interState) };
+}
+
 // What the PC's Vyapar script reads: one record per bill ready to make (no missing rate).
 export function forVyapar(bill) {
   return {

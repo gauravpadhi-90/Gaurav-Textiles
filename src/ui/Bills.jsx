@@ -1,27 +1,149 @@
-import { useState } from 'preact/hooks';
+import { useState, useMemo } from 'preact/hooks';
 import { t } from '../i18n.js';
-import { toMake, made, markBillMade, undoBill } from '../store/index.js';
+import { toMake, made, markBillMade, undoBill, assignBill, db, settings, items } from '../store/index.js';
+import { billFor } from '../lib/bills.js';
+import { live } from '../lib/challans.js';
+import { findParty, nameKey } from '../lib/parties.js';
+import { PickSelect } from './QualitySelect.jsx';
 import { nice, dmy, todayIST } from '../lib/dates.js';
 import { inr, meters } from '../lib/money.js';
 import { route, go, say, confirmBox, Sheet, Field, Empty, PageHead, Seg } from './common.jsx';
 
 export function Bills() {
-  const tab = route.value.id === 'made' ? 'made' : 'make';
+  const id = route.value.id;
+  const tab = id === 'made' ? 'made' : id === 'make' ? 'make' : 'assign';
   const [marking, setMarking] = useState(null);
   return (
     <section class="page">
       <PageHead title={t('bill.title')} />
       <Seg
         value={tab}
-        onChange={(v) => go(v === 'made' ? 'bills/made' : 'bills')}
+        onChange={(v) => go(v === 'assign' ? 'bills' : 'bills/' + v)}
         options={[
+          { id: 'assign', label: t('bill.assign') },
           { id: 'make', label: t('bill.toMake'), count: toMake.value.length },
           { id: 'made', label: t('bill.made') },
         ]}
       />
-      {tab === 'make' ? <ToMake onMark={setMarking} /> : <Made />}
+      {tab === 'assign' ? <AssignBill /> : tab === 'make' ? <ToMake onMark={setMarking} /> : <Made />}
       {marking ? <MarkSheet bill={marking} onClose={() => setMarking(null)} /> : null}
     </section>
+  );
+}
+
+// Type the bill no. and date, pick the party, tick that party's challans, save.
+function AssignBill() {
+  const [no, setNo] = useState('');
+  const [date, setDate] = useState(todayIST());
+  const [party, setParty] = useState('');
+  const [picked, setPicked] = useState([]);
+  const [err, setErr] = useState({});
+  const [busy, setBusy] = useState(false);
+
+  const open = live(db.value.challans).filter((c) => !c.bill);
+  const partyNames = useMemo(() => {
+    const names = [];
+    for (const c of open) if (!names.some((n) => nameKey(n) === nameKey(c.party))) names.push(c.party);
+    return names.sort((a, b) => a.localeCompare(b));
+  }, [db.value.challans]);
+  const list = open
+    .filter((c) => party && nameKey(c.party) === nameKey(party))
+    .sort((a, b) => (a.date !== b.date ? (a.date < b.date ? -1 : 1) : String(a.no).localeCompare(String(b.no), 'en', { numeric: true })));
+  const chosen = list.filter((c) => picked.includes(c.id));
+  const partyRec = findParty(db.value.parties, party);
+  const bill = chosen.length ? billFor(chosen, partyRec, settings.value, items.value) : null;
+  const m = chosen.reduce((s, c) => s + (c.lots || []).reduce((x, l) => x + Number(l.meters || 0), 0), 0);
+
+  const pickParty = (v) => {
+    setParty(v);
+    setPicked([]);
+    setErr((e) => ({ ...e, party: undefined, challans: undefined }));
+  };
+  const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const all = list.length && chosen.length === list.length;
+
+  async function save(e) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const res = await assignBill({ no, date, party, challanIds: chosen.map((c) => c.id), amount: bill && !bill.missingRate ? bill.total : null });
+      if (!res.ok) setErr(res.errors);
+      else {
+        say(t('bill.assigned', { no: no.trim(), n: chosen.length }));
+        setNo('');
+        setPicked([]);
+        setErr({});
+      }
+    } catch (x) {
+      say(t('saveFailed'), 'bad');
+    }
+    setBusy(false);
+  }
+
+  return (
+    <form class="card assign" onSubmit={save}>
+      <div class="grid3">
+        <Field label={t('bill.invoiceNo')} error={err.no}>
+          <input value={no} onInput={(e) => setNo(e.target.value)} placeholder="Fy26-27/83" />
+        </Field>
+        <Field label={t('bill.invoiceDate')} error={err.date}>
+          <input type="date" value={date} onInput={(e) => setDate(e.target.value)} />
+        </Field>
+        <Field label={t('ch.party')} error={err.party}>
+          <PickSelect list={partyNames} placeholder={t('ch.pickParty')} value={party} onPick={pickParty} />
+        </Field>
+      </div>
+      {party ? (
+        list.length ? (
+          <>
+            <div class="row assign-head">
+              <b class="grow">{t('bill.pickChallans')}</b>
+              <button type="button" class="btn ghost" onClick={() => setPicked(all ? [] : list.map((c) => c.id))}>
+                {all ? t('bill.none2') : t('bill.all')}
+              </button>
+            </div>
+            <div class="assign-list">
+              {list.map((c) => {
+                const cm = (c.lots || []).reduce((x, l) => x + Number(l.meters || 0), 0);
+                const qs = [...new Set((c.lots || []).map((l) => l.quality))].join(', ');
+                return (
+                  <label class={'assign-row' + (picked.includes(c.id) ? ' on' : '')}>
+                    <input type="checkbox" checked={picked.includes(c.id)} onChange={() => toggle(c.id)} />
+                    <span class="grow">
+                      <b>#{c.no}</b> · {nice(c.date)}
+                      <small>
+                        {t('ch.lotsCount', { n: (c.lots || []).length })} · {qs}
+                      </small>
+                    </span>
+                    <span class="right">{meters(cm)} m</span>
+                  </label>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <Empty>{t('bill.noOpen')}</Empty>
+        )
+      ) : null}
+      {err.challans ? <div class="err">{t(err.challans)}</div> : null}
+      {bill ? (
+        bill.missingRate ? (
+          <div class="banner warn">
+            {t('bill.missingRate')}: {bill.missing.join(', ')}
+          </div>
+        ) : null
+      ) : null}
+      <div class="form-foot">
+        <span class="total">
+          {t('bill.chosen', { n: chosen.length })} <b>{meters(Math.round(m * 100) / 100)} m</b>
+          {bill && !bill.missingRate ? <> · <b>{inr(bill.total, { decimals: 0 })}</b></> : null}
+        </span>
+        <span class="grow" />
+        <button class="btn primary" disabled={busy}>
+          {busy ? t('saving') : t('bill.assignSave')}
+        </button>
+      </div>
+    </form>
   );
 }
 

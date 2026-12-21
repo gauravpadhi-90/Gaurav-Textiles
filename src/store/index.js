@@ -173,6 +173,28 @@ export async function markBillMade(bill, no, date) {
   ]);
 }
 
+// Assign bill: he types the bill no. and date and ticks that party's challans.
+// Returns { ok, errors } like the other saves.
+export async function assignBill({ no, date, party, challanIds, amount }) {
+  const errors = {};
+  no = String(no || '').trim().slice(0, 30);
+  if (!no) errors.no = 'bill.invoiceNo';
+  else if (billsMade(db.value.challans).some((b) => nameKey(b.no) === nameKey(no))) errors.no = 'bill.noUsed';
+  if (!isDate(date)) errors.date = 'err.date';
+  if (!String(party || '').trim()) errors.party = 'err.party';
+  const picked = live(db.value.challans).filter((c) => challanIds.includes(c.id));
+  if (!picked.length) errors.challans = 'bill.pickChallans';
+  else if (picked.some((c) => c.bill || nameKey(c.party) !== nameKey(party))) errors.challans = 'bill.wrongParty';
+  if (Object.keys(errors).length) return { ok: false, errors };
+  const id = 'B' + nameKey(no).replace(/[^a-z0-9]+/g, '-');
+  const mark = { id, no, date, amount: amount == null ? null : amount, by: who() };
+  await send([
+    ...picked.map((c) => ({ col: 'challans', id: c.id, data: { bill: mark }, merge: true })),
+    logEntry('bill.made', `${no} · ${party} · ${picked.length} ch`),
+  ]);
+  return { ok: true };
+}
+
 export async function undoBill(b) {
   await send([
     ...b.challans.map((c) => ({ col: 'challans', id: c.id, data: { bill: null }, merge: true })),

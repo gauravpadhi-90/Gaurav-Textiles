@@ -1064,3 +1064,38 @@ button.pill {
 .tbl-add {
   margin-top: 10px;
 }
+
+/* Assign bill */
+.assign .assign-head {
+  margin-top: 12px;
+  align-items: center;
+}
+.assign-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.assign-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.assign-row.on {
+  border-color: var(--brand-2);
+  background: #eef0fb;
+}
+.assign-row input[type='checkbox'] {
+  width: 22px;
+  min-height: 22px;
+  height: 22px;
+  flex: none;
+}
+.assign-row small {
+  display: block;
+  color: var(--muted);
+}
