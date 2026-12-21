@@ -10,7 +10,7 @@ import { todayIST } from '../lib/dates.js';
 import { meters, cleanMeters } from '../lib/money.js';
 import { say, confirmBox, Sheet } from './common.jsx';
 import { remember, lastUsed } from './lastChallan.js';
-import { QualitySelect } from './QualitySelect.jsx';
+import { QualitySelect, PickSelect } from './QualitySelect.jsx';
 
 const DRAFT = 'gt-challan-table';
 const COLS = ['no', 'date', 'party', 'lot', 'pch', 'quality', 'meters'];
@@ -131,7 +131,7 @@ export function ChallanTable({ onClose }) {
   const partyNames = useMemo(() => {
     const names = parties.value.map((p) => p.name);
     for (const n of partiesIn(db.value.challans)) if (!names.includes(n)) names.push(n);
-    return names;
+    return names.sort((a, b) => a.localeCompare(b));
   }, [parties.value, db.value.challans]);
 
   const filled = rows.filter((r) => !rowIsEmpty(r));
@@ -229,11 +229,6 @@ export function ChallanTable({ onClose }) {
   return (
     <Sheet title={t('tbl.title')} onClose={onClose} full>
       <p class="muted tbl-help">{t('tbl.help')}</p>
-      <datalist id="tbl-party-names">
-        {partyNames.map((n) => (
-          <option value={n} />
-        ))}
-      </datalist>
       <fieldset disabled={busy}>
         <div class="ctable-wrap" ref={box}>
           <table class="ctable">
@@ -272,7 +267,12 @@ export function ChallanTable({ onClose }) {
                     {order.map((k) => {
                       if (k === 'no') return cell('no', 0, { inputmode: 'numeric' });
                       if (k === 'date') return cell('date', 1, { type: 'date' });
-                      if (k === 'party') return cell('party', 2, { list: 'tbl-party-names' });
+                      if (k === 'party')
+                        return (
+                          <td class={'c-party' + (err.party ? ' bad' : '')} title={err.party ? t(err.party) : ''}>
+                            <PickSelect data-cell={`${i}-2`} list={partyNames} placeholder={t('ch.pickParty')} value={r.party} onPick={(v) => edit(i, 'party', v)} onKeyDown={(e) => onKey(e, i, 2)} />
+                          </td>
+                        );
                       if (k === 'lot') return cell('lot', 3, { inputmode: 'numeric' });
                       if (k === 'pch') return cell('pch', 4, { inputmode: 'numeric' });
                       if (k === 'meters') return cell('meters', 6, { inputmode: 'decimal' });

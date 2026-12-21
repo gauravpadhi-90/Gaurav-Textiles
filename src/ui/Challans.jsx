@@ -3,7 +3,7 @@ import { t } from '../i18n.js';
 import { challans, parties, saveChallan, deleteChallan, blankChallan, db } from '../store/index.js';
 import { search, totalMeters, partiesIn } from '../lib/challans.js';
 import { findParty } from '../lib/parties.js';
-import { QualitySelect } from './QualitySelect.jsx';
+import { QualitySelect, PickSelect } from './QualitySelect.jsx';
 import { nice } from '../lib/dates.js';
 import { meters, cleanMeters } from '../lib/money.js';
 import { route, go, say, confirmBox, Sheet, Field, Empty, PageHead, Seg } from './common.jsx';
@@ -93,7 +93,7 @@ function ChallanForm({ editing, onClose }) {
   const partyNames = useMemo(() => {
     const names = parties.value.map((p) => p.name);
     for (const n of partiesIn(db.value.challans)) if (!names.includes(n)) names.push(n);
-    return names;
+    return names.sort((a, b) => a.localeCompare(b));
   }, [parties.value, db.value.challans]);
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
@@ -148,12 +148,7 @@ function ChallanForm({ editing, onClose }) {
             <input type="date" value={form.date} onInput={(e) => set('date', e.target.value)} />
           </Field>
           <Field label={t('ch.party')} error={errors.party} hint={newParty ? t('warn.newParty') : ''}>
-            <input list="party-names" value={form.party} onInput={(e) => set('party', e.target.value)} autocomplete="off" />
-            <datalist id="party-names">
-              {partyNames.map((n) => (
-                <option value={n} />
-              ))}
-            </datalist>
+            <PickSelect list={partyNames} placeholder={t('ch.pickParty')} value={form.party} onPick={(v) => set('party', v)} />
           </Field>
         </div>
 
