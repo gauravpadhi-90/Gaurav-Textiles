@@ -38,7 +38,7 @@ export function ChallanRow({ c }) {
 // Ticks and red cells are review marks saved in the app (settings/review); the challans don't change.
 const COL_HEAD = { bill: 'cl.billNo', party: 'ch.party', no: 'tbl.no', date: 'ch.date', lot: 'ch.lot', item: 'ch.quality', pch: 'tbl.pch', meters: 'ch.meters', rate: 'bill.rate', amount: 'bill.amount' };
 const NUM_COL = new Set(['meters', 'rate', 'amount']);
-const ORDER_KEY = 'gt-list-cols-2'; // -2: orders saved before his default layout of 22 Dec are dropped
+const ORDER_KEY = 'gt-list-cols-3'; // -3: orders saved before his default layout of 22 Dec are dropped
 
 function loadListOrder() {
   try {

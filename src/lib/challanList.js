@@ -48,8 +48,8 @@ export function listTotals(rows) {
 }
 
 // Columns of the list in his default order (22 Dec 2026): bill no., party, challan no., date, lot no.,
-// quality, party challan no., finish meters, rate, amount, then the tick box. 'check' sorts by nothing.
-export const LIST_COLS = ['bill', 'party', 'no', 'date', 'lot', 'item', 'pch', 'meters', 'rate', 'amount', 'check'];
+// quality, party challan no., finish meters, the tick box, rate, amount. 'check' sorts by nothing.
+export const LIST_COLS = ['bill', 'party', 'no', 'date', 'lot', 'item', 'pch', 'meters', 'check', 'rate', 'amount'];
 const NUMERIC = new Set(['meters', 'rate', 'amount']);
 const sortValue = (r, key) => (key === 'bill' ? (r.bill ? String(r.bill.no) : '') : r[key]);
 
