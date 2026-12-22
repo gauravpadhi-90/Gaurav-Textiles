@@ -11,7 +11,7 @@ import { checkItem, withAutoItems, findItem } from '../lib/items.js';
 import { cleanRate } from '../lib/money.js';
 import { isDate, todayIST } from '../lib/dates.js';
 
-export const db = signal({ ready: false, challans: [], parties: [], items: [], settings: null, log: [] });
+export const db = signal({ ready: false, challans: [], parties: [], items: [], settings: null, review: {}, log: [] });
 export const user = signal(undefined); // undefined while checking, null when signed out
 export const online = signal(typeof navigator === 'undefined' ? true : navigator.onLine);
 export const loadError = signal('');
@@ -39,6 +39,11 @@ export function qualitiesFor(partyName) {
   for (const k of keys) if (!names.some((n) => nameKey(n) === k)) names.push(k.toUpperCase());
   return names.sort((a, b) => a.localeCompare(b));
 }
+// Review marks on the challan list (ticked rows, cells marked red). Only marks: challans stay as they are.
+export const review = computed(() => db.value.review || {});
+export function setReviewMark(kind, key, on) {
+  return store.write([{ col: 'review', data: { [kind]: { [key]: !!on } } }]);
+}
 export const groups = computed(() => groupsOf(db.value.parties));
 export const toMake = computed(() => billsToMake(db.value.challans, db.value.parties, settings.value, items.value));
 export const made = computed(() => billsMade(db.value.challans));
@@ -62,7 +67,7 @@ export async function start() {
     if (stopWatch) stopWatch();
     stopWatch = null;
     if (u) stopWatch = store.watch((s) => (db.value = s), (e) => (loadError.value = e.message || String(e)));
-    else db.value = { ready: false, challans: [], parties: [], items: [], settings: null, log: [] };
+    else db.value = { ready: false, challans: [], parties: [], items: [], settings: null, review: {}, log: [] };
   });
 }
 

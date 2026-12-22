@@ -823,9 +823,39 @@ textarea:focus {
 .ch-list tbody tr:hover {
   background: #fafaff;
 }
+.ch-list th .grip {
+  cursor: grab;
+  touch-action: none;
+  opacity: 0.55;
+  padding: 0 2px;
+}
+.ch-list th.dragging {
+  opacity: 0.5;
+}
+.ch-list th.drop-here {
+  box-shadow: inset 3px 0 0 var(--brand);
+}
+.ch-list .c-check {
+  text-align: center;
+  width: 1%;
+}
+.ch-list .c-check input {
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+}
+.ch-list tr.checked td.c-check {
+  background: #caecc8;
+}
+.ch-list tbody td.wrong {
+  background: #f9bebe;
+}
 .ch-list tbody td.marked {
   background: #fff3c4;
   box-shadow: inset 0 0 0 2px #f0c24b;
+}
+.ch-list tbody td.wrong.marked {
+  background: #f9bebe;
 }
 .ch-list tbody tr.first td {
   border-top: 1px solid #d6d8f0;

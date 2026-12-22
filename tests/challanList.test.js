@@ -20,6 +20,7 @@ test('one row per lot, with the party rate and amount', () => {
     ],
   );
   assert.equal(rows[2].bill.no, '82');
+  assert.deepEqual(rows.map((r) => r.key), ['a~222', 'a~223', 'b~209']);
 });
 
 test('totals add all meters and the amounts that have a rate', () => {
@@ -58,4 +59,12 @@ test('arrow keys move the cell and stop at the edges', () => {
   assert.deepEqual(moveCell({ r: 2, c: 3 }, 'ArrowRight', 3, 4), { r: 2, c: 3 });
   assert.deepEqual(moveCell({ r: 2, c: 3 }, 'ArrowLeft', 3, 4), { r: 2, c: 2 });
   assert.equal(moveCell({ r: 0, c: 0 }, 'Enter', 3, 4), null);
+});
+
+import { cleanOrder, LIST_COLS } from '../src/lib/challanList.js';
+test('a saved column order is cleaned', () => {
+  assert.deepEqual(cleanOrder(null), LIST_COLS);
+  const o = cleanOrder(['party', 'date', 'bogus', 'party']);
+  assert.deepEqual(o.slice(0, 2), ['party', 'date']);
+  assert.equal(o.length, LIST_COLS.length);
 });

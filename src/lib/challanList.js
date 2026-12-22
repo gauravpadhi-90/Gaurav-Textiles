@@ -15,6 +15,8 @@ export function listRows(challans, parties) {
       const rate = rateOn(party, l.quality, c.date);
       rows.push({
         id: c.id,
+        // Names this lot for review marks (tick, red cells): challan id + lot no. (or its place).
+        key: c.id + '~' + (String(l.lot || '').trim() || '#' + i),
         first: i === 0,
         date: c.date,
         party: c.party,
@@ -81,4 +83,11 @@ export function moveCell(cell, key, rows, cols) {
   if (!cell) return { r: 0, c: 0 };
   const clamp = (v, n) => Math.max(0, Math.min(n - 1, v));
   return { r: clamp(cell.r + d[0], rows), c: clamp(cell.c + d[1], cols) };
+}
+
+// The columns he can move, in his saved order: only known columns, each once, missing ones added at the end.
+export function cleanOrder(o) {
+  const out = Array.isArray(o) ? o.filter((k, i) => LIST_COLS.includes(k) && o.indexOf(k) === i) : [];
+  for (const k of LIST_COLS) if (!out.includes(k)) out.push(k);
+  return out;
 }

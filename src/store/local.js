@@ -19,6 +19,7 @@ export function createLocalStore() {
   data.parties ||= {};
   data.items ||= {};
   data.settings ||= null;
+  data.review ||= {};
   data.log ||= {};
   const watchers = new Set();
   let n = 0;
@@ -29,6 +30,7 @@ export function createLocalStore() {
     parties: Object.entries(data.parties).map(([id, v]) => ({ id, ...copy(v) })),
     items: Object.entries(data.items).map(([id, v]) => ({ id, ...copy(v) })),
     settings: data.settings ? copy(data.settings) : null,
+    review: copy(data.review),
     log: Object.entries(data.log)
       .map(([id, v]) => ({ id, ...copy(v) }))
       .sort((a, b) => b.at - a.at)
@@ -59,6 +61,7 @@ export function createLocalStore() {
         const stamped = { ...w.data };
         for (const k of Object.keys(stamped)) if (stamped[k] === '__now__') stamped[k] = Date.now();
         if (w.col === 'settings') data.settings = { ...(data.settings || {}), ...stamped };
+        else if (w.col === 'review') for (const [k, v] of Object.entries(stamped)) data.review[k] = { ...(data.review[k] || {}), ...v };
         else data[w.col][w.id] = w.merge ? { ...(data[w.col][w.id] || {}), ...stamped } : stamped;
       }
       emit();

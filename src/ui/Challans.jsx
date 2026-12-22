@@ -1,15 +1,15 @@
 import { useState, useMemo, useEffect, useRef } from 'preact/hooks';
 import { t } from '../i18n.js';
-import { challans, parties, saveChallan, deleteChallan, blankChallan, db } from '../store/index.js';
+import { challans, parties, saveChallan, deleteChallan, blankChallan, db, review, setReviewMark } from '../store/index.js';
 import { search, totalMeters, partiesIn } from '../lib/challans.js';
 import { findParty } from '../lib/parties.js';
 import { QualitySelect, PickSelect } from './QualitySelect.jsx';
 import { nice, dmy } from '../lib/dates.js';
 import { meters, cleanMeters, inr } from '../lib/money.js';
-import { listRows, listTotals, sortRows, moveCell, LIST_COLS } from '../lib/challanList.js';
+import { listRows, listTotals, sortRows, moveCell, cleanOrder, LIST_COLS } from '../lib/challanList.js';
 import { route, go, say, confirmBox, Sheet, Field, Empty, PageHead, Seg } from './common.jsx';
 import { remember, lastUsed } from './lastChallan.js';
-import { ChallanTable } from './ChallanTable.jsx';
+import { ChallanTable, moveCol } from './ChallanTable.jsx';
 
 export function ChallanRow({ c }) {
   return (
@@ -30,11 +30,23 @@ export function ChallanRow({ c }) {
 }
 
 // The challans as a table, one row per lot, like the Item Details sheet of the Vyapar
-// sale report. Tap a column name to sort by it (again to reverse). Click a cell to mark it,
-// arrow keys move the mark (for checking against the paper challans). Double-click a row,
-// or press Enter on the marked cell, to open its challan.
+// sale report, for checking against the paper challans:
+// - tap a column name to sort by it (again to reverse); drag its ⠿ to move the column (order kept on this device)
+// - click a cell to mark it; arrow keys move the mark; Space turns the cell light red (a mistake) or back
+// - tick the box at the start of a row when it matches the paper (Space on the box does the same)
+// - double-click a row, or Enter, opens its challan
+// Ticks and red cells are review marks saved in the app (settings/review); the challans don't change.
 const COL_HEAD = { date: 'ch.date', party: 'ch.party', item: 'bill.item', pch: 'tbl.pch', lot: 'ch.lot', no: 'tbl.no', meters: 'rp.meters', rate: 'bill.rate', amount: 'bill.amount', bill: 'ch.billed' };
 const NUM_COL = new Set(['meters', 'rate', 'amount']);
+const ORDER_KEY = 'gt-list-cols';
+
+function loadListOrder() {
+  try {
+    return cleanOrder(JSON.parse(localStorage.getItem(ORDER_KEY)));
+  } catch (e) {
+    return LIST_COLS;
+  }
+}
 
 function cellOf(r, k) {
   switch (k) {
@@ -57,15 +69,77 @@ function cellOf(r, k) {
 
 function ChallanList({ list }) {
   const [sort, setSort] = useState({ key: null, dir: 'asc' });
-  const [cell, setCell] = useState(null); // { r, c } of the marked cell
+  const [cell, setCell] = useState(null); // { r, c } of the marked cell; c 0 is the tick box
+  const [order, setOrder] = useState(loadListOrder);
+  const [drag, setDrag] = useState(null); // { from, over } while a column is being moved
   const box = useRef();
+  const dragged = useRef(false);
   const base = useMemo(() => listRows(list, parties.value), [list, parties.value]);
   const rows = useMemo(() => sortRows(base, sort.key, sort.dir), [base, sort]);
   const tot = listTotals(rows);
+  const marks = review.value;
+  const checks = marks.checks || {};
+  const red = marks.red || {};
+  const cols = ['check', ...order];
   const open = (id) => go('challans/' + encodeURIComponent(id));
   const mark = cell && cell.r < rows.length ? cell : null;
+  const done = rows.filter((r) => checks[r.key]).length;
 
-  const sortBy = (k) => setSort((s) => (s.key === k ? { key: k, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: 'asc' }));
+  const toggle = (kind, key, now) => setReviewMark(kind, key, !now).catch(() => say(t('saveFailed'), 'bad'));
+  const toggleCheck = (r) => toggle('checks', r.key, checks[r.key]);
+  const toggleRed = (r, k) => toggle('red', r.key + '~' + k, red[r.key + '~' + k]);
+
+  const sortBy = (k) => {
+    if (dragged.current) return;
+    setSort((s) => (s.key === k ? { key: k, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: 'asc' }));
+  };
+
+  useEffect(() => {
+    try {
+      if (order.join() === LIST_COLS.join()) localStorage.removeItem(ORDER_KEY);
+      else localStorage.setItem(ORDER_KEY, JSON.stringify(order));
+    } catch (e) {
+      /* ignore */
+    }
+  }, [order]);
+
+  // Moving a column: hold its ⠿ and drag it onto another heading (finger or mouse).
+  const dragging = !!drag;
+  useEffect(() => {
+    if (!dragging) return;
+    const colAt = (e) => {
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const th = el && el.closest && el.closest('th[data-col]');
+      return th ? th.getAttribute('data-col') : null;
+    };
+    const move = (e) => {
+      const over = colAt(e);
+      if (over) setDrag((d) => (d && d.over !== over ? { ...d, over } : d));
+      const wrap = box.current;
+      if (wrap) {
+        const r = wrap.getBoundingClientRect();
+        if (e.clientX > r.right - 40) wrap.scrollLeft += 20;
+        else if (e.clientX < r.left + 40) wrap.scrollLeft -= 20;
+      }
+      e.preventDefault();
+    };
+    const up = () => {
+      dragged.current = true;
+      setTimeout(() => (dragged.current = false), 0);
+      setDrag((d) => {
+        if (d && d.over) setOrder((o) => moveCol(o, d.from, d.over));
+        return null;
+      });
+    };
+    window.addEventListener('pointermove', move, { passive: false });
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+  }, [dragging]);
 
   // Keep the marked cell in view as the arrow keys move it.
   useEffect(() => {
@@ -80,8 +154,15 @@ function ChallanList({ list }) {
       open(rows[mark.r].id);
       return;
     }
+    if ((e.key === ' ' || e.key === 'Spacebar') && mark) {
+      e.preventDefault();
+      const r = rows[mark.r];
+      if (mark.c === 0) toggleCheck(r);
+      else toggleRed(r, cols[mark.c]);
+      return;
+    }
     if (e.key === 'Escape') return setCell(null);
-    const next = moveCell(mark, e.key, rows.length, LIST_COLS.length);
+    const next = moveCell(mark, e.key, rows.length, cols.length);
     if (next) {
       e.preventDefault();
       setCell(next);
@@ -90,54 +171,87 @@ function ChallanList({ list }) {
 
   return (
     <>
-    <p class="tbl-help">{t('cl.help')}</p>
-    <div class="card table-wrap ch-list" ref={box} tabIndex={0} onKeyDown={onKey}>
-      <table>
-        <thead>
-          <tr>
-            {LIST_COLS.map((k) => {
-              const on = sort.key === k;
+      <p class="tbl-help">
+        {t('cl.help')}{' '}
+        {order.join() !== LIST_COLS.join() ? (
+          <button type="button" class="btn ghost" onClick={() => setOrder(LIST_COLS)}>
+            {t('tbl.resetCols')}
+          </button>
+        ) : null}
+      </p>
+      <div class="card table-wrap ch-list" ref={box} tabIndex={0} onKeyDown={onKey}>
+        <table>
+          <thead>
+            <tr>
+              <th class="c-check" title={t('cl.checked', { n: done, of: rows.length })}>
+                ✓ {done}/{rows.length}
+              </th>
+              {order.map((k) => {
+                const on = sort.key === k;
+                return (
+                  <th
+                    data-col={k}
+                    class={(NUM_COL.has(k) ? 'num ' : '') + 'sortable' + (on ? ' sorted' : '') + (drag && drag.from === k ? ' dragging' : '') + (drag && drag.over === k && drag.from !== k ? ' drop-here' : '')}
+                    aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                    onClick={() => sortBy(k)}
+                  >
+                    <span
+                      class="grip"
+                      title={t('cl.drag')}
+                      onPointerDown={(e) => {
+                        if (e.button > 0) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setDrag({ from: k, over: k });
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      ⠿
+                    </span>{' '}
+                    {t(COL_HEAD[k])}
+                    <span class="arrow">{on ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ' ↕'}</span>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, ri) => {
+              const ok = !!checks[r.key];
+              const at = (ci) => (mark && mark.r === ri && mark.c === ci ? ' marked' : '');
               return (
-                <th class={(NUM_COL.has(k) ? 'num ' : '') + 'sortable' + (on ? ' sorted' : '')} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} onClick={() => sortBy(k)}>
-                  {t(COL_HEAD[k])}
-                  <span class="arrow">{on ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ' ↕'}</span>
-                </th>
+                <tr class={(r.first ? 'first' : '') + (ok ? ' checked' : '')} onDblClick={() => open(r.id)}>
+                  <td data-cell={ri + '-0'} class={'c-check' + at(0)} onClick={() => setCell({ r: ri, c: 0 })}>
+                    <input type="checkbox" tabIndex={-1} checked={ok} aria-label={t('cl.check')} onClick={(e) => e.stopPropagation()} onChange={() => (setCell({ r: ri, c: 0 }), toggleCheck(r))} />
+                  </td>
+                  {order.map((k, i) => {
+                    const ci = i + 1;
+                    return (
+                      <td
+                        data-cell={ri + '-' + ci}
+                        class={(NUM_COL.has(k) ? 'num' : '') + (k === 'party' ? ' c-party' : '') + (red[r.key + '~' + k] ? ' wrong' : '') + at(ci)}
+                        onClick={() => setCell({ r: ri, c: ci })}
+                      >
+                        {cellOf(r, k)}
+                      </td>
+                    );
+                  })}
+                </tr>
               );
             })}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, ri) => (
-            <tr class={r.first ? 'first' : ''} onDblClick={() => open(r.id)}>
-              {LIST_COLS.map((k, ci) => (
-                <td
-                  data-cell={ri + '-' + ci}
-                  class={(NUM_COL.has(k) ? 'num' : '') + (k === 'party' ? ' c-party' : '') + (mark && mark.r === ri && mark.c === ci ? ' marked' : '')}
-                  onClick={() => setCell({ r: ri, c: ci })}
-                >
-                  {cellOf(r, k)}
-                </td>
+          </tbody>
+          <tfoot>
+            <tr>
+              <td>
+                <b>{t('ch.total')}</b>
+              </td>
+              {order.map((k) => (
+                <td class={NUM_COL.has(k) ? 'num' : ''}>{k === 'meters' ? <b>{meters(tot.meters)}</b> : k === 'amount' ? <b>{inr(tot.amount)}</b> : null}</td>
               ))}
             </tr>
-          ))}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td colSpan={6}>
-              <b>{t('ch.total')}</b>
-            </td>
-            <td class="num">
-              <b>{meters(tot.meters)}</b>
-            </td>
-            <td />
-            <td class="num">
-              <b>{inr(tot.amount)}</b>
-            </td>
-            <td />
-          </tr>
-        </tfoot>
-      </table>
-    </div>
+          </tfoot>
+        </table>
+      </div>
     </>
   );
 }
