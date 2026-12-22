@@ -47,8 +47,9 @@ export function listTotals(rows) {
   return { meters: Math.round(meters * 100) / 100, amount, noRate };
 }
 
-// Columns of the list, in order, and the value each one sorts by.
-export const LIST_COLS = ['date', 'party', 'item', 'pch', 'lot', 'no', 'meters', 'rate', 'amount', 'bill'];
+// Columns of the list in his default order (22 Dec 2026): bill no., party, challan no., date, lot no.,
+// quality, party challan no., finish meters, rate, amount, then the tick box. 'check' sorts by nothing.
+export const LIST_COLS = ['bill', 'party', 'no', 'date', 'lot', 'item', 'pch', 'meters', 'rate', 'amount', 'check'];
 const NUMERIC = new Set(['meters', 'rate', 'amount']);
 const sortValue = (r, key) => (key === 'bill' ? (r.bill ? String(r.bill.no) : '') : r[key]);
 
@@ -57,7 +58,7 @@ const sortValue = (r, key) => (key === 'bill' ? (r.bill ? String(r.bill.no) : ''
 // After sorting, `first` marks the first row of each run of the same challan.
 export function sortRows(rows, key, dir = 'asc') {
   let out = rows;
-  if (key && LIST_COLS.includes(key)) {
+  if (key && key !== 'check' && LIST_COLS.includes(key)) {
     const sign = dir === 'desc' ? -1 : 1;
     out = rows
       .map((r, i) => ({ r, i }))

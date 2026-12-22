@@ -36,9 +36,9 @@ export function ChallanRow({ c }) {
 // - tick the box at the start of a row when it matches the paper (Space on the box does the same)
 // - double-click a row, or Enter, opens its challan
 // Ticks and red cells are review marks saved in the app (settings/review); the challans don't change.
-const COL_HEAD = { date: 'ch.date', party: 'ch.party', item: 'bill.item', pch: 'tbl.pch', lot: 'ch.lot', no: 'tbl.no', meters: 'rp.meters', rate: 'bill.rate', amount: 'bill.amount', bill: 'ch.billed' };
+const COL_HEAD = { bill: 'cl.billNo', party: 'ch.party', no: 'tbl.no', date: 'ch.date', lot: 'ch.lot', item: 'ch.quality', pch: 'tbl.pch', meters: 'ch.meters', rate: 'bill.rate', amount: 'bill.amount' };
 const NUM_COL = new Set(['meters', 'rate', 'amount']);
-const ORDER_KEY = 'gt-list-cols';
+const ORDER_KEY = 'gt-list-cols-2'; // -2: orders saved before his default layout of 22 Dec are dropped
 
 function loadListOrder() {
   try {
@@ -61,7 +61,7 @@ function cellOf(r, k) {
     case 'amount':
       return r.amount == null ? '—' : inr(r.amount, { sign: false });
     case 'bill':
-      return r.bill ? <span class="tag ok">{t('bill.no', { no: r.bill.no })}</span> : <span class="tag wait">{t('ch.unbilled')}</span>;
+      return r.bill ? <b>{r.bill.no}</b> : '';
     default:
       return r[k];
   }
@@ -80,7 +80,7 @@ function ChallanList({ list }) {
   const marks = review.value;
   const checks = marks.checks || {};
   const red = marks.red || {};
-  const cols = ['check', ...order];
+  const cols = order;
   const open = (id) => go('challans/' + encodeURIComponent(id));
   const mark = cell && cell.r < rows.length ? cell : null;
   const done = rows.filter((r) => checks[r.key]).length;
@@ -157,7 +157,7 @@ function ChallanList({ list }) {
     if ((e.key === ' ' || e.key === 'Spacebar') && mark) {
       e.preventDefault();
       const r = rows[mark.r];
-      if (mark.c === 0) toggleCheck(r);
+      if (cols[mark.c] === 'check') toggleCheck(r);
       else toggleRed(r, cols[mark.c]);
       return;
     }
@@ -183,17 +183,16 @@ function ChallanList({ list }) {
         <table>
           <thead>
             <tr>
-              <th class="c-check" title={t('cl.checked', { n: done, of: rows.length })}>
-                ✓ {done}/{rows.length}
-              </th>
               {order.map((k) => {
                 const on = sort.key === k;
+                const isCheck = k === 'check';
                 return (
                   <th
                     data-col={k}
-                    class={(NUM_COL.has(k) ? 'num ' : '') + 'sortable' + (on ? ' sorted' : '') + (drag && drag.from === k ? ' dragging' : '') + (drag && drag.over === k && drag.from !== k ? ' drop-here' : '')}
+                    title={isCheck ? t('cl.checked', { n: done, of: rows.length }) : undefined}
+                    class={(isCheck ? 'c-check ' : '') + (NUM_COL.has(k) ? 'num ' : '') + (isCheck ? '' : 'sortable') + (on ? ' sorted' : '') + (drag && drag.from === k ? ' dragging' : '') + (drag && drag.over === k && drag.from !== k ? ' drop-here' : '')}
                     aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-                    onClick={() => sortBy(k)}
+                    onClick={() => !isCheck && sortBy(k)}
                   >
                     <span
                       class="grip"
@@ -208,8 +207,16 @@ function ChallanList({ list }) {
                     >
                       ⠿
                     </span>{' '}
-                    {t(COL_HEAD[k])}
-                    <span class="arrow">{on ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ' ↕'}</span>
+                    {isCheck ? (
+                      <>
+                        ✓ {done}/{rows.length}
+                      </>
+                    ) : (
+                      <>
+                        {t(COL_HEAD[k])}
+                        <span class="arrow">{on ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ' ↕'}</span>
+                      </>
+                    )}
                   </th>
                 );
               })}
@@ -221,11 +228,13 @@ function ChallanList({ list }) {
               const at = (ci) => (mark && mark.r === ri && mark.c === ci ? ' marked' : '');
               return (
                 <tr class={(r.first ? 'first' : '') + (ok ? ' checked' : '')} onDblClick={() => open(r.id)}>
-                  <td data-cell={ri + '-0'} class={'c-check' + at(0)} onClick={() => setCell({ r: ri, c: 0 })}>
-                    <input type="checkbox" tabIndex={-1} checked={ok} aria-label={t('cl.check')} onClick={(e) => e.stopPropagation()} onChange={() => (setCell({ r: ri, c: 0 }), toggleCheck(r))} />
-                  </td>
-                  {order.map((k, i) => {
-                    const ci = i + 1;
+                  {order.map((k, ci) => {
+                    if (k === 'check')
+                      return (
+                        <td data-cell={ri + '-' + ci} class={'c-check' + at(ci)} onClick={() => setCell({ r: ri, c: ci })}>
+                          <input type="checkbox" tabIndex={-1} checked={ok} aria-label={t('cl.check')} onClick={(e) => e.stopPropagation()} onChange={() => (setCell({ r: ri, c: ci }), toggleCheck(r))} />
+                        </td>
+                      );
                     return (
                       <td
                         data-cell={ri + '-' + ci}
@@ -242,11 +251,10 @@ function ChallanList({ list }) {
           </tbody>
           <tfoot>
             <tr>
-              <td>
-                <b>{t('ch.total')}</b>
-              </td>
-              {order.map((k) => (
-                <td class={NUM_COL.has(k) ? 'num' : ''}>{k === 'meters' ? <b>{meters(tot.meters)}</b> : k === 'amount' ? <b>{inr(tot.amount)}</b> : null}</td>
+              {order.map((k, i) => (
+                <td class={NUM_COL.has(k) ? 'num' : ''}>
+                  {k === 'meters' ? <b>{meters(tot.meters)}</b> : k === 'amount' ? <b>{inr(tot.amount)}</b> : i === 0 ? <b>{t('ch.total')}</b> : null}
+                </td>
               ))}
             </tr>
           </tfoot>
