@@ -7,7 +7,7 @@ import { findParty, nameKey } from '../lib/parties.js';
 import { PickSelect } from './QualitySelect.jsx';
 import { nice, dmy, todayIST } from '../lib/dates.js';
 import { inr, meters } from '../lib/money.js';
-import { route, go, say, confirmBox, Sheet, Field, Empty, PageHead, Seg } from './common.jsx';
+import { route, go, say, confirmBox, Sheet, Field, Empty, PageHead, Seg, More } from './common.jsx';
 
 export function Bills() {
   const id = route.value.id;
@@ -317,6 +317,7 @@ function MarkSheet({ bill, onClose }) {
 
 function Made() {
   const list = made.value;
+  const [max, setMax] = useState(300);
   if (!list.length) return <Empty>{t('bill.noneMade')}</Empty>;
   async function undo(b) {
     if (!(await confirmBox(t('bill.undoAsk', { no: b.no }), t('bill.undo')))) return;
@@ -329,7 +330,7 @@ function Made() {
   }
   return (
     <div class="card list">
-      {list.slice(0, 300).map((b) => (
+      {list.slice(0, max).map((b) => (
         <div class="row-item">
           <span class="chip no">{b.no}</span>
           <span class="grow">
@@ -346,6 +347,7 @@ function Made() {
           </span>
         </div>
       ))}
+      <More n={list.length - max} onClick={() => setMax(max + 300)} />
     </div>
   );
 }

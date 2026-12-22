@@ -6,10 +6,10 @@
 // The rate is the party's own rate for that item on the challan date; with none, the bill waits.
 // The total is rounded to the rupee, as Vyapar does, and the difference shown as Round Off.
 
-import { lineAmount } from './money.js';
-import { findParty, rateOn, stateOf, HOME_STATE, nameKey } from './parties.js';
+import { findParty, lotMoney, stateOf, HOME_STATE, nameKey } from './parties.js';
 import { findItem } from './items.js';
 import { live, byBook } from './challans.js';
+import { fyOf } from './dates.js';
 
 export const DEFAULT_SETTINGS = { gst: 5, hsn: '9988' };
 
@@ -51,12 +51,12 @@ export function linesFor(challans, party, settings = DEFAULT_SETTINGS, items = [
   const lines = [];
   for (const c of [...challans].sort(byBook)) {
     for (const l of c.lots || []) {
-      const rate = rateOn(party, l.quality, c.date);
+      const { rate, amount } = lotMoney(party, l, c.date);
       const item = findItem(items, l.quality);
       lines.push({
         item: l.quality,
         hsn: (item && item.hsn) || settings.hsn,
-        gst: Number(item ? item.gst : settings.gst ?? DEFAULT_SETTINGS.gst),
+        gst: Number(l.gst != null ? l.gst : item ? item.gst : settings.gst ?? DEFAULT_SETTINGS.gst),
         unit: (item && item.unit) || 'm',
         pch: l.pch || '',
         lot: l.lot,
@@ -64,7 +64,7 @@ export function linesFor(challans, party, settings = DEFAULT_SETTINGS, items = [
         chDate: c.date,
         meters: Number(l.meters),
         rate,
-        amount: rate == null ? 0 : lineAmount(Number(l.meters), rate),
+        amount: amount || 0,
         challanId: c.id,
       });
     }
@@ -122,12 +122,12 @@ export function forVyapar(bill) {
   };
 }
 
-// Bills already made, from the challans' bill marks: [{ id, no, date, party, challans, meters }]
+// Bills already made, from the challans' bill marks (the same no. in two financial years is two bills): [{ id, no, date, party, challans, meters }]
 export function billsMade(challans) {
   const map = new Map();
   for (const c of live(challans)) {
     if (!c.bill) continue;
-    const k = c.bill.id || c.bill.no;
+    const k = (c.bill.id || c.bill.no) + '|' + fyOf(c.bill.date);
     if (!map.has(k)) map.set(k, { id: c.bill.id, no: c.bill.no, date: c.bill.date, party: c.party, challans: [], meters: 0, amount: c.bill.amount });
     const b = map.get(k);
     b.challans.push(c);

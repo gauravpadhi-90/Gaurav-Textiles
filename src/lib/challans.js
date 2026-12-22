@@ -1,6 +1,7 @@
 // Delivery challans. The paper challan stays; the same numbers are typed in here once.
-// A challan: { id, no, date, party, lots: [{ lot, pch, quality, meters }], by, at,
-//              bill?: { id, no, date }, deleted? }
+// A challan: { id, no, date, party, lots: [{ lot, pch, quality, meters, rate?, amount?, gst? }], by, at,
+//              bill?: { id, no, date, amount, fy?, taxable?, tax?, roundOff? }, deleted? }
+//   rate, amount (paise), gst: only on lots copied from a Vyapar bill, as that bill has them
 //   no      our delivery challan no. (CH No. on the bill)
 //   lot     lot no. from the job card
 //   pch     the party's own challan no. for that lot (P CH No. on the bill)
@@ -8,7 +9,7 @@
 
 import { cleanMeters } from './money.js';
 import { cleanName, sameName, nameKey } from './parties.js';
-import { isDate } from './dates.js';
+import { isDate, fyOf } from './dates.js';
 
 const squash = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 
@@ -25,28 +26,33 @@ export function totalMeters(c) {
   return Math.round((c.lots || []).reduce((s, l) => s + Number(l.meters || 0), 0) * 100) / 100;
 }
 
-// The next challan no.: one more than the highest plain number used so far.
-export function nextNo(list) {
+// The next challan no.: one more than the highest plain number used so far. With a date, only
+// challans of its financial year count. Nos. like 604-A or 560,560A are left out.
+export function nextNo(list, date = '') {
   let max = 0;
   for (const c of live(list)) {
+    if (date && fyOf(c.date) !== fyOf(date)) continue;
     const n = Number(String(c.no || '').replace(/\D/g, ''));
     if (Number.isFinite(n) && n > max && /^\d+$/.test(String(c.no || '').trim())) max = n;
   }
   return String(max + 1);
 }
 
-export function sameNo(list, no, exceptId = '') {
+// With a date, only challans of its financial year count (nos. start again each year).
+const inYear = (c, date) => !isDate(date) || fyOf(c.date) === fyOf(date);
+
+export function sameNo(list, no, exceptId = '', date = '') {
   const k = noKey(no);
   if (!k) return null;
-  return live(list).find((c) => c.id !== exceptId && noKey(c.no) === k) || null;
+  return live(list).find((c) => c.id !== exceptId && inYear(c, date) && noKey(c.no) === k) || null;
 }
 
 // Another lot with the same lot no. on any challan (a lot is delivered once).
-export function sameLot(list, lot, exceptId = '') {
+export function sameLot(list, lot, exceptId = '', date = '') {
   const k = noKey(lot);
   if (!k) return null;
   for (const c of live(list)) {
-    if (c.id === exceptId) continue;
+    if (c.id === exceptId || !inYear(c, date)) continue;
     if ((c.lots || []).some((l) => noKey(l.lot) === k)) return c;
   }
   return null;
@@ -61,7 +67,7 @@ export function checkChallan(form, list, exceptId = '') {
   const party = cleanName(form.party);
   const date = form.date;
   if (!no) errors.no = 'err.no';
-  else if (sameNo(list, no, exceptId)) errors.no = 'err.noUsed';
+  else if (sameNo(list, no, exceptId, date)) errors.no = 'err.noUsed';
   if (!isDate(date)) errors.date = 'err.date';
   if (!party) errors.party = 'err.party';
 
@@ -76,7 +82,7 @@ export function checkChallan(form, list, exceptId = '') {
     const m = cleanMeters(l.meters);
     if (!lot) errors['lot' + i] = 'err.lot';
     else if (seen.has(noKey(lot))) errors['lot' + i] = 'err.lotTwice';
-    else if (sameLot(list, lot, exceptId)) warnings.push({ key: 'warn.lotUsed', lot });
+    else if (sameLot(list, lot, exceptId, date)) warnings.push({ key: 'warn.lotUsed', lot });
     if (!quality) errors['quality' + i] = 'err.quality';
     if (m == null) errors['meters' + i] = 'err.meters';
     else if (m > 20000) errors['meters' + i] = 'err.metersBig';

@@ -2,8 +2,8 @@ import { useState } from 'preact/hooks';
 import { t } from '../i18n.js';
 import { challans, parties } from '../store/index.js';
 import { monthOf, niceMonth, addMonths, todayIST, dmy } from '../lib/dates.js';
-import { findParty, rateOn, nameKey } from '../lib/parties.js';
-import { lineAmount, inr, meters } from '../lib/money.js';
+import { findParty, lotMoney, nameKey } from '../lib/parties.js';
+import { inr, meters } from '../lib/money.js';
 import { download, Empty, PageHead } from './common.jsx';
 
 export function Reports() {
@@ -15,8 +15,8 @@ export function Reports() {
   for (const c of list) {
     const p = findParty(ps, c.party);
     for (const l of c.lots || []) {
-      const rate = rateOn(p, l.quality, c.date);
-      rows.push({ c, l, rate, amount: rate == null ? 0 : lineAmount(Number(l.meters), rate) });
+      const { rate, amount } = lotMoney(p, l, c.date);
+      rows.push({ c, l, rate, amount: amount || 0 });
     }
   }
   const group = (keyOf, labelOf) => {

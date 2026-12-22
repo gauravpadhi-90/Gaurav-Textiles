@@ -5,6 +5,8 @@
 // Old records kept quality rates as qualityRates (same shape); they are read the same way.
 // Old party-wide rates ("all qualities") are no longer used.
 
+import { lineAmount } from './money.js';
+
 const squash = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 
 export const cleanName = (s) => squash(s).slice(0, 80);
@@ -49,6 +51,15 @@ export function rateRecord(party, item, date) {
 export function rateOn(party, item, date) {
   const r = rateRecord(party, item, date);
   return r ? Number(r.rate) : null;
+}
+
+// Rate and amount (paise) of one lot. A lot copied from a Vyapar bill keeps the rate and amount
+// of that bill (0 too); any other lot uses the party's rate on the challan date.
+export function lotMoney(party, lot, date) {
+  const rate = lot.rate != null ? Number(lot.rate) : rateOn(party, lot.quality, date);
+  if (rate == null) return { rate: null, amount: null };
+  const saved = lot.rate != null && lot.amount != null;
+  return { rate, amount: saved ? Number(lot.amount) : lineAmount(Number(lot.meters) || 0, rate) };
 }
 
 // A rate list with a new rate from a date (one already from that date is replaced), oldest first.

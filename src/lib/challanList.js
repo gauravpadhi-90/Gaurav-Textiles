@@ -3,8 +3,7 @@
 // The rate is the party's rate for that item on the challan date (the same one the bill uses);
 // with none set, rate and amount are null and the row is left out of the amount total.
 
-import { lineAmount } from './money.js';
-import { findParty, rateOn } from './parties.js';
+import { findParty, lotMoney } from './parties.js';
 
 export function listRows(challans, parties) {
   const rows = [];
@@ -12,7 +11,7 @@ export function listRows(challans, parties) {
     const party = findParty(parties, c.party);
     (c.lots || []).forEach((l, i) => {
       const m = Number(l.meters) || 0;
-      const rate = rateOn(party, l.quality, c.date);
+      const { rate, amount } = lotMoney(party, l, c.date);
       rows.push({
         id: c.id,
         // Names this lot for review marks (tick, red cells): challan id + lot no. (or its place).
@@ -26,7 +25,7 @@ export function listRows(challans, parties) {
         no: c.no,
         meters: m,
         rate,
-        amount: rate == null ? null : lineAmount(m, rate),
+        amount,
         bill: c.bill || null,
       });
     });

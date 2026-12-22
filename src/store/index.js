@@ -4,12 +4,12 @@
 import { signal, computed } from '@preact/signals';
 import { firebaseConfig } from '../config.js';
 import { createLocalStore } from './local.js';
-import { checkChallan, checkTable, live, byNewest, totalMeters } from '../lib/challans.js';
+import { checkChallan, checkTable, live, byNewest, totalMeters, nextNo, noKey } from '../lib/challans.js';
 import { billsToMake, billsMade, DEFAULT_SETTINGS } from '../lib/bills.js';
 import { cleanName, cleanGroup, cleanGstin, gstinOk, findParty, sameName, withRate, nameKey, byName, rateLists, groupsOf } from '../lib/parties.js';
 import { checkItem, withAutoItems, findItem } from '../lib/items.js';
 import { cleanRate } from '../lib/money.js';
-import { isDate, todayIST } from '../lib/dates.js';
+import { isDate, todayIST, fyOf } from '../lib/dates.js';
 
 export const db = signal({ ready: false, challans: [], parties: [], items: [], settings: null, review: {}, log: [] });
 export const user = signal(undefined); // undefined while checking, null when signed out
@@ -90,13 +90,9 @@ function send(writes) {
 
 // ---- challans ----
 
+// This financial year's next no.; empty while the app has no challans at all.
 export function nextChallanNo() {
-  let best = 0;
-  for (const c of db.value.challans) {
-    const n = parseInt(String(c.no).replace(/\D/g, ''), 10);
-    if (Number.isFinite(n) && n > best) best = n;
-  }
-  return best ? String(best + 1) : '';
+  return db.value.challans.length ? nextNo(db.value.challans, todayIST()) : '';
 }
 
 export function blankChallan(last) {
@@ -116,6 +112,12 @@ export async function saveChallan(form, editing, okLots = []) {
   if (res.warnings.some((w) => !okLots.includes(w.lot))) return { ...res, ok: false, needsOk: true };
   const party = findParty(db.value.parties, res.challan.party);
   if (party) res.challan.party = party.name;
+  // A lot copied from Vyapar keeps its rate, amount and GST while its quality and meters stay the same.
+  if (editing)
+    res.challan.lots = res.challan.lots.map((l) => {
+      const o = (editing.lots || []).find((x) => x.rate != null && nameKey(x.quality) === nameKey(l.quality) && Number(x.meters) === l.meters && noKey(x.lot) === noKey(l.lot));
+      return o ? { ...o, ...l } : l;
+    });
   const id = editing ? editing.id : store.newId();
   const data = { ...res.challan, by: who(), at: '__now__' };
   if (editing && editing.createdBy) data.createdBy = editing.createdBy;
@@ -184,7 +186,7 @@ export async function assignBill({ no, date, party, challanIds, amount }) {
   const errors = {};
   no = String(no || '').trim().slice(0, 30);
   if (!no) errors.no = 'bill.invoiceNo';
-  else if (billsMade(db.value.challans).some((b) => nameKey(b.no) === nameKey(no))) errors.no = 'bill.noUsed';
+  else if (billsMade(db.value.challans).some((b) => nameKey(b.no) === nameKey(no) && fyOf(b.date) === fyOf(date))) errors.no = 'bill.noUsed';
   if (!isDate(date)) errors.date = 'err.date';
   if (!String(party || '').trim()) errors.party = 'err.party';
   const picked = live(db.value.challans).filter((c) => challanIds.includes(c.id));

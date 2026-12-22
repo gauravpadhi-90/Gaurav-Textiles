@@ -33,7 +33,7 @@ colours (indigo and amber). Works in a computer browser and installs on phones a
 
 | Collection | What |
 | --- | --- |
-| `challans/{id}` | `{ no, date, party, lots: [{ lot, pch, quality, meters }], by, at, createdBy, bill?: { id, no, date, amount }, deleted? }` |
+| `challans/{id}` | `{ no, date, party, lots: [{ lot, pch, quality, meters, rate?, amount?, gst? }], by, at, createdBy, bill?: { id, no, date, amount, fy?, taxable?, tax?, roundOff? }, deleted? }`. `rate`, `amount` (paise) and `gst` are on lots copied from a Vyapar bill and are shown as they are; bills of 25-26 have the year in their no. (`25-26/12`) |
 | `parties/{id}` | `{ name, gstin, address, rates: [{ from, rate }], qualityRates: { quality: [{ from, rate }] } }` |
 | `settings/main` | `{ gst, hsn, qualities: [] }` |
 | `log/{id}` | `{ action, what, by, at }` |

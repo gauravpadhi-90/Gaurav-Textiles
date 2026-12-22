@@ -7,7 +7,7 @@ import { QualitySelect, PickSelect } from './QualitySelect.jsx';
 import { nice, dmy } from '../lib/dates.js';
 import { meters, cleanMeters, inr } from '../lib/money.js';
 import { listRows, listTotals, sortRows, moveCell, cleanOrder, isCheckCol, LIST_COLS } from '../lib/challanList.js';
-import { route, go, say, confirmBox, Sheet, Field, Empty, PageHead, Seg } from './common.jsx';
+import { route, go, say, confirmBox, Sheet, Field, Empty, PageHead, Seg, More } from './common.jsx';
 import { remember, lastUsed } from './lastChallan.js';
 import { ChallanTable, moveCol } from './ChallanTable.jsx';
 
@@ -267,6 +267,7 @@ function ChallanList({ list }) {
 export function Challans() {
   const [q, setQ] = useState('');
   const [show, setShow] = useState('all');
+  const [max, setMax] = useState(300);
   const { id } = route.value;
   const all = challans.value;
   const list = useMemo(() => {
@@ -301,7 +302,10 @@ export function Challans() {
         />
       </div>
       {list.length ? (
-        <ChallanList list={list.slice(0, 300)} />
+        <>
+          <ChallanList list={list.slice(0, max)} />
+          <More n={list.length - max} onClick={() => setMax(max + 300)} />
+        </>
       ) : (
         <div class="card list">
           <Empty>{all.length ? t('ch.noMatch') : t('ch.none')}</Empty>

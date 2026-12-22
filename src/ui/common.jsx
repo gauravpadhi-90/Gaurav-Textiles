@@ -105,6 +105,16 @@ export function Empty({ children }) {
   return <div class="empty">{children}</div>;
 }
 
+// Under a long list cut short: shows the next part. n = how many are still hidden.
+export function More({ n, onClick }) {
+  if (n <= 0) return null;
+  return (
+    <button type="button" class="btn ghost" onClick={onClick}>
+      {t('showMore', { n })}
+    </button>
+  );
+}
+
 export function PageHead({ title, children }) {
   return (
     <div class="page-head">
