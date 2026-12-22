@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useState, useEffect, useRef } from 'preact/hooks';
 import { t } from '../i18n.js';
 import { parties, db, items, groups, saveParty, removeRate } from '../store/index.js';
 import { partiesIn } from '../lib/challans.js';
@@ -13,6 +13,7 @@ export function Parties() {
   const list = parties.value;
   const { id } = route.value;
   const [groupPick, setGroupPick] = useState('*');
+  const [q, setQ] = useState('');
   const loose = partiesIn(db.value.challans).filter((n) => !findParty(list, n));
   const today = todayIST();
   let editing = null;
@@ -23,7 +24,10 @@ export function Parties() {
 
   // Parties shown under their group; firms with no group come last.
   const gs = groups.value;
-  const shown = list.filter((p) => groupPick === '*' || nameKey(p.group || '') === nameKey(groupPick));
+  const words = q.trim().toLowerCase();
+  const shown = list
+    .filter((p) => groupPick === '*' || nameKey(p.group || '') === nameKey(groupPick))
+    .filter((p) => !words || p.name.toLowerCase().includes(words) || (p.gstin || '').toLowerCase().includes(words));
   const sections = [...gs, NO_GROUP]
     .map((g) => ({ g, ps: shown.filter((p) => nameKey(p.group || '') === nameKey(g)) }))
     .filter((s) => s.ps.length);
@@ -45,6 +49,9 @@ export function Parties() {
           ))}
         </div>
       ) : null}
+      <div class="toolbar">
+        <input class="search" type="search" placeholder={t('pt.search')} value={q} onInput={(e) => setQ(e.target.value)} />
+      </div>
       {gs.length ? (
         <div class="pills" role="group" aria-label={t('pt.group')}>
           <button class={'pill' + (groupPick === '*' ? ' on' : '')} onClick={() => setGroupPick('*')}>
@@ -231,16 +238,30 @@ function PartyForm({ editing, name, onClose }) {
   );
 }
 
-// Group: picked from the groups already in use (A to Z), so one group is never spelt two ways.
+// Group: a dropdown of the groups in use (A to Z), so one group is never spelt two ways.
 // "+ New group" at the bottom lets him type a new name; it then shows in the list.
-const NEW = '__new__';
 function GroupSelect({ value, onPick }) {
+  const [open, setOpen] = useState(false);
   const [typing, setTyping] = useState(false);
   const [text, setText] = useState('');
-  const list = [...groups.value].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+  const box = useRef();
+  const byName = (a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' });
+  const list = [...groups.value].sort(byName);
   const v = value || '';
-  const names = v && !list.some((g) => nameKey(g) === nameKey(v)) ? [...list, v].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })) : list;
+  const names = v && !list.some((g) => nameKey(g) === nameKey(v)) ? [...list, v].sort(byName) : list;
 
+  // A tap outside closes the list.
+  useEffect(() => {
+    if (!open) return;
+    const away = (e) => box.current && !box.current.contains(e.target) && setOpen(false);
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+
+  const choose = (g) => {
+    onPick(g);
+    setOpen(false);
+  };
   function add() {
     const n = text.replace(/\s+/g, ' ').trim();
     if (!n) return setTyping(false);
@@ -274,12 +295,33 @@ function GroupSelect({ value, onPick }) {
       </div>
     );
   return (
-    <select value={names.find((g) => nameKey(g) === nameKey(v)) || ''} onChange={(e) => (e.target.value === NEW ? setTyping(true) : onPick(e.target.value))}>
-      <option value="">{t('pt.noGroup')}</option>
-      {names.map((g) => (
-        <option value={g}>{g}</option>
-      ))}
-      <option value={NEW}>+ {t('pt.newGroup')}</option>
-    </select>
+    <div class="dd" ref={box}>
+      <button type="button" class={'dd-btn' + (open ? ' open' : '')} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span class={v ? '' : 'muted'}>{v || t('pt.noGroup')}</span>
+        <span class="dd-arrow">▾</span>
+      </button>
+      {open ? (
+        <div class="dd-list" role="listbox">
+          <button type="button" role="option" class={'dd-item' + (!v ? ' on' : '')} onClick={() => choose('')}>
+            {t('pt.noGroup')}
+          </button>
+          {names.map((g) => (
+            <button type="button" role="option" class={'dd-item' + (nameKey(g) === nameKey(v) ? ' on' : '')} onClick={() => choose(g)}>
+              {g}
+            </button>
+          ))}
+          <button
+            type="button"
+            class="dd-item dd-new"
+            onClick={() => {
+              setOpen(false);
+              setTyping(true);
+            }}
+          >
+            + {t('pt.newGroup')}
+          </button>
+        </div>
+      ) : null}
+    </div>
   );
 }

@@ -799,6 +799,82 @@ textarea:focus {
   overflow-x: auto;
 }
 /* ---------- challan list (table) ---------- */
+.toolbar.period {
+  margin: 8px 0;
+  align-items: center;
+}
+.period-pick {
+  width: auto;
+  min-width: 190px;
+}
+.date-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+.date-pick input {
+  width: auto;
+}
+.toolbar .range {
+  font-size: 0.85rem;
+}
+.sum-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+.sum-bar b {
+  color: var(--brand);
+}
+.filter-btn {
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0 3px;
+  opacity: 0.6;
+}
+.filter-btn.on {
+  opacity: 1;
+  background: var(--brand);
+  color: #fff;
+  border-radius: 6px;
+}
+.pick-list {
+  max-height: 50vh;
+  overflow-y: auto;
+  margin: 10px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.pick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.pick-row input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+}
+.link-btn.light {
+  color: inherit;
+  text-decoration: none;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+}
 .ch-list th,
 .ch-list td {
   padding: 3px 8px;
@@ -1199,4 +1275,61 @@ button.pill {
 .assign-row small {
   display: block;
   color: var(--muted);
+}
+
+/* ---------- dropdown (party group) ---------- */
+.dd {
+  position: relative;
+}
+.dd-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #cfd2e6;
+  border-radius: 10px;
+  background: #fff;
+  font: inherit;
+  font-size: 16px;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+.dd-btn.open {
+  border-color: var(--brand-2);
+}
+.dd-arrow {
+  margin-left: 8px;
+  color: var(--brand);
+}
+.dd-list {
+  margin-top: 4px;
+  border: 1px solid #cfd2e6;
+  border-radius: 10px;
+  background: #fff;
+  max-height: 260px;
+  overflow-y: auto;
+  box-shadow: var(--shadow);
+}
+.dd-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  font: inherit;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.dd-item:hover,
+.dd-item.on {
+  background: var(--brand-soft);
+}
+.dd-new {
+  color: var(--brand);
+  font-weight: 600;
+  border-bottom: 0;
 }

@@ -1,12 +1,14 @@
 import { useState, useMemo, useEffect, useRef } from 'preact/hooks';
 import { t } from '../i18n.js';
-import { challans, parties, saveChallan, deleteChallan, blankChallan, db, review, setReviewMark, setMissing } from '../store/index.js';
+import { challans, parties, items, settings, saveChallan, deleteChallan, blankChallan, db, review, setReviewMark, setMissing } from '../store/index.js';
 import { search, totalMeters, partiesIn, noKey } from '../lib/challans.js';
-import { findParty } from '../lib/parties.js';
+import { findItem } from '../lib/items.js';
+import { xlsx } from '../lib/xlsx.js';
+import { findParty, nameKey } from '../lib/parties.js';
 import { QualitySelect, PickSelect } from './QualitySelect.jsx';
 import { nice, dmy, fyOf, todayIST } from '../lib/dates.js';
 import { meters, cleanMeters, inr } from '../lib/money.js';
-import { listRows, listTotals, sortRows, moveCell, cleanOrder, isCheckCol, LIST_COLS, withMissing, missingKey } from '../lib/challanList.js';
+import { listRows, listTotals, sortRows, moveCell, cleanOrder, isCheckCol, LIST_COLS, withMissing, missingKey, PERIODS, periodRange, inRange } from '../lib/challanList.js';
 import { route, go, say, confirmBox, Sheet, Field, Empty, PageHead, Seg, More } from './common.jsx';
 import { remember, lastUsed } from './lastChallan.js';
 import { ChallanTable, moveCol } from './ChallanTable.jsx';
@@ -69,17 +71,13 @@ function cellOf(r, k) {
   }
 }
 
-function ChallanList({ list }) {
-  const [sort, setSort] = useState({ key: null, dir: 'asc' });
-  const [cell, setCell] = useState(null); // { r, c } of the marked cell; c 0 is the tick box
+function ChallanList({ rows, tot, sort, setSort, pick, onPickParties }) {
+  const [cell, setCell] = useState(null); // { r, c } of the marked cell
   const [order, setOrder] = useState(loadListOrder);
   const [drag, setDrag] = useState(null); // { from, over } while a column is being moved
   const box = useRef();
   const dragged = useRef(false);
-  const base = useMemo(() => listRows(list, parties.value), [list, parties.value]);
   const marks = review.value;
-  const rows = useMemo(() => sortRows(withMissing(base, marks.missing), sort.key, sort.dir), [base, marks.missing, sort]);
-  const tot = listTotals(rows);
   const [adding, setAdding] = useState(false);
   const checks = marks.checks || {};
   const red = marks.red || {};
@@ -227,6 +225,19 @@ function ChallanList({ list }) {
                     ) : (
                       <>
                         {t(COL_HEAD[k])}
+                        {k === 'party' ? (
+                          <button
+                            type="button"
+                            class={'filter-btn' + (pick.length ? ' on' : '')}
+                            title={t('cl.pickParties')}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onPickParties();
+                            }}
+                          >
+                            ⏷{pick.length ? ' ' + pick.length : ''}
+                          </button>
+                        ) : null}
                         <span class="arrow">{on ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ' ↕'}</span>
                       </>
                     )}
@@ -342,18 +353,154 @@ function MissingForm({ onClose }) {
   );
 }
 
+// The rows as a table of plain values for Excel / PDF, in the columns as he has them (no tick boxes).
+function exportTable(rows, tot) {
+  let order;
+  try {
+    order = cleanOrder(JSON.parse(localStorage.getItem(ORDER_KEY)));
+  } catch (e) {
+    order = LIST_COLS;
+  }
+  const cols = order.filter((k) => !isCheckCol(k));
+  const val = (r, k) => {
+    if (r.missing) return k === 'no' ? r.no : k === 'party' ? t('cl.missing') : '';
+    switch (k) {
+      case 'bill':
+        return r.bill ? r.bill.no : '';
+      case 'billDate':
+        return r.bill && r.bill.date ? dmy(r.bill.date) : '';
+      case 'date':
+        return dmy(r.date);
+      case 'meters':
+        return r.meters;
+      case 'rate':
+        return r.rate == null ? '' : r.rate;
+      case 'amount':
+        return r.amount == null ? '' : r.amount / 100;
+      default:
+        return r[k] == null ? '' : String(r[k]);
+    }
+  };
+  const head = cols.map((k) => t(COL_HEAD[k]));
+  const body = rows.map((r) => cols.map((k) => val(r, k)));
+  const foot = cols.map((k, i) => (k === 'meters' ? tot.meters : k === 'amount' ? tot.amount / 100 : i === 0 ? t('ch.total') : ''));
+  return { cols, head, body, foot };
+}
+
+function rangeLabel(range) {
+  if (!range.from && !range.to) return t('cl.allDates');
+  return (range.from ? dmy(range.from) : '…') + ' – ' + (range.to ? dmy(range.to) : '…');
+}
+
+function toExcel(rows, tot, range) {
+  const { head, body, foot } = exportTable(rows, tot);
+  const extra = [[], [t('cl.gst'), tot.gst / 100], [t('cl.withGst'), (tot.amount + tot.gst) / 100]];
+  const bytes = xlsx([[t('ch.title') + ' · ' + rangeLabel(range)], head, ...body, foot, ...extra], 'Challans');
+  const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `challans-${todayIST()}.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(a.href);
+    a.remove();
+  }, 500);
+}
+
+const htmlEsc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// PDF: a clean page with just the table opens and the print window comes up; "Save as PDF" there.
+function toPdf(rows, tot, range) {
+  const { cols, head, body, foot } = exportTable(rows, tot);
+  const num = (k) => NUM_COL.has(k);
+  const cell = (v, k) => {
+    const s = typeof v === 'number' ? (k === 'amount' ? inr(Math.round(v * 100), { sign: false }) : k === 'rate' ? v.toFixed(2) : meters(v)) : v;
+    return `<td${num(k) ? ' class="n"' : ''}>${htmlEsc(s)}</td>`;
+  };
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${htmlEsc(t('ch.title'))}</title><style>
+body{font-family:system-ui,sans-serif;font-size:11px;margin:16px}h1{font-size:15px;margin:0 0 4px}p{margin:0 0 10px;color:#555}
+table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:3px 5px;text-align:left;white-space:nowrap}
+th{background:#eef}td.n{text-align:right}tfoot td{font-weight:bold;background:#f4f4f4}@page{size:landscape;margin:10mm}</style></head><body>
+<h1>${htmlEsc(t('ch.title'))}</h1><p>${htmlEsc(rangeLabel(range))} · ${htmlEsc(t('cl.sumLine', { c: tot.challans, m: meters(tot.meters), a: inr(tot.amount), g: inr(tot.gst) }))}</p>
+<table><thead><tr>${head.map((h, i) => `<th${num(cols[i]) ? ' class="n"' : ''}>${htmlEsc(h)}</th>`).join('')}</tr></thead>
+<tbody>${body.map((r) => '<tr>' + r.map((v, i) => cell(v, cols[i])).join('') + '</tr>').join('')}</tbody>
+<tfoot><tr>${foot.map((v, i) => cell(v, cols[i])).join('')}</tr></tfoot></table>
+<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) return say(t('cl.popupBlocked'), 'bad');
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+}
+
+// Pick one or more parties; only their rows show. A search box narrows the names.
+function PartyPicker({ names, pick, onDone, onClose }) {
+  const [sel, setSel] = useState(() => new Set(pick));
+  const [q, setQ] = useState('');
+  const shown = names.filter((n) => n.toLowerCase().includes(q.trim().toLowerCase()));
+  const flip = (n) =>
+    setSel((s) => {
+      const x = new Set(s);
+      if (x.has(n)) x.delete(n);
+      else x.add(n);
+      return x;
+    });
+  return (
+    <Sheet title={t('cl.pickParties')} onClose={onClose}>
+      <input type="search" placeholder={t('cl.searchParty')} value={q} onInput={(e) => setQ(e.target.value)} />
+      <div class="pick-list">
+        {shown.map((n) => (
+          <label class="pick-row">
+            <input type="checkbox" checked={sel.has(n)} onChange={() => flip(n)} /> {n}
+          </label>
+        ))}
+        {!shown.length ? <p class="muted">{t('ch.noMatch')}</p> : null}
+      </div>
+      <div class="form-foot">
+        <button class="btn ghost" onClick={() => setSel(new Set())}>
+          {t('cl.allParties')}
+        </button>
+        <span class="grow" />
+        <button class="btn primary" onClick={() => onDone([...sel])}>
+          {t('cl.apply')}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
 export function Challans() {
   const [q, setQ] = useState('');
   const [show, setShow] = useState('all');
-  const [max, setMax] = useState(300);
+  const [max, setMax] = useState(600);
+  const [period, setPeriod] = useState('all');
+  const [custom, setCustom] = useState({ from: '', to: '' });
+  const [pick, setPick] = useState([]); // party names; empty = all parties
+  const [picking, setPicking] = useState(false);
+  const [sort, setSort] = useState({ key: null, dir: 'asc' });
   const { id } = route.value;
   const all = challans.value;
-  const list = useMemo(() => {
+  const range = periodRange(period, todayIST(), custom);
+  // Search, Without bill / Billed, then the dates: what the party list offers.
+  const dated = useMemo(() => {
     let l = search(all, q);
     if (show === 'open') l = l.filter((c) => !c.bill);
     if (show === 'done') l = l.filter((c) => c.bill);
-    return l;
-  }, [all, q, show]);
+    return l.filter((c) => inRange(c.date, range));
+  }, [all, q, show, range.from, range.to]);
+  const partyNames = useMemo(() => partiesIn(dated).sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })), [dated]);
+  const list = useMemo(() => (pick.length ? dated.filter((c) => pick.some((p) => nameKey(p) === nameKey(c.party))) : dated), [dated, pick]);
+  const gstOf = (l) => {
+    if (l.gst != null) return l.gst;
+    const it = findItem(items.value, l.quality);
+    return it && it.gst != null ? it.gst : settings.value.gst;
+  };
+  const rows = useMemo(
+    () => sortRows(withMissing(listRows(list, parties.value, gstOf), review.value.missing), sort.key, sort.dir),
+    [list, parties.value, items.value, settings.value, review.value.missing, sort],
+  );
+  const tot = listTotals(rows);
   const editing = id && id !== 'new' && id !== 'table' ? all.find((c) => c.id === id) : null;
   const open = all.filter((c) => !c.bill).length;
 
@@ -379,16 +526,68 @@ export function Challans() {
           ]}
         />
       </div>
-      {list.length ? (
+      <div class="toolbar period">
+        <select class="period-pick" value={period} onChange={(e) => setPeriod(e.target.value)} aria-label={t('cl.period')}>
+          {PERIODS.map((p) => (
+            <option value={p}>{t('cl.p.' + p)}</option>
+          ))}
+        </select>
+        {period === 'custom' ? (
+          <>
+            <label class="date-pick">
+              {t('cl.from')} <input type="date" value={custom.from} onInput={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} />
+            </label>
+            <label class="date-pick">
+              {t('cl.to')} <input type="date" value={custom.to} onInput={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} />
+            </label>
+          </>
+        ) : (
+          <span class="muted range">{rangeLabel(range)}</span>
+        )}
+        {pick.length ? (
+          <span class="pill on">
+            {t('ch.party')}: {pick.length > 2 ? t('cl.nParties', { n: pick.length }) : pick.join(', ')}{' '}
+            <button type="button" class="link-btn light" onClick={() => setPick([])} aria-label={t('cl.allParties')}>
+              ✕
+            </button>
+          </span>
+        ) : null}
+      </div>
+      <div class="card sum-bar">
+        <span>
+          {t('cl.challans')} <b>{tot.challans}</b>
+        </span>
+        <span>
+          {t('rp.meters')} <b>{meters(tot.meters)}</b>
+        </span>
+        <span>
+          {t('bill.amount')} <b>{inr(tot.amount)}</b>
+        </span>
+        <span>
+          {t('cl.gst')} <b>{inr(tot.gst)}</b>
+        </span>
+        <span>
+          {t('cl.withGst')} <b>{inr(tot.amount + tot.gst)}</b>
+        </span>
+        <span class="grow" />
+        <button class="btn" disabled={!rows.length} onClick={() => toExcel(rows, tot, range)}>
+          ↓ Excel
+        </button>
+        <button class="btn" disabled={!rows.length} onClick={() => toPdf(rows, tot, range)}>
+          ↓ PDF
+        </button>
+      </div>
+      {rows.length ? (
         <>
-          <ChallanList list={list.slice(0, max)} />
-          <More n={list.length - max} onClick={() => setMax(max + 300)} />
+          <ChallanList rows={rows.slice(0, max)} tot={tot} sort={sort} setSort={setSort} pick={pick} onPickParties={() => setPicking(true)} />
+          <More n={rows.length - max} onClick={() => setMax(max + 600)} />
         </>
       ) : (
         <div class="card list">
           <Empty>{all.length ? t('ch.noMatch') : t('ch.none')}</Empty>
         </div>
       )}
+      {picking ? <PartyPicker names={partyNames} pick={pick} onClose={() => setPicking(false)} onDone={(p) => (setPick(p), setPicking(false))} /> : null}
       {id === 'new' ? <ChallanForm onClose={() => go('challans')} /> : null}
       {id === 'table' ? <ChallanTable onClose={() => go('challans')} /> : null}
       {editing ? <ChallanForm editing={editing} onClose={() => go('challans')} /> : null}

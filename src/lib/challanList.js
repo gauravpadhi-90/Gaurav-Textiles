@@ -7,13 +7,15 @@ import { findParty, lotMoney } from './parties.js';
 import { noKey } from './challans.js';
 import { fyOf } from './dates.js';
 
-export function listRows(challans, parties) {
+// gstOf(lot): the GST % of a lot (its own, its item's, or the app's default); without it GST is 0.
+export function listRows(challans, parties, gstOf = null) {
   const rows = [];
   for (const c of challans || []) {
     const party = findParty(parties, c.party);
     (c.lots || []).forEach((l, i) => {
       const m = Number(l.meters) || 0;
       const { rate, amount } = lotMoney(party, l, c.date);
+      const pct = gstOf ? Number(gstOf(l)) || 0 : 0;
       rows.push({
         id: c.id,
         // Names this lot for review marks (tick, red cells): challan id + lot no. (or its place).
@@ -28,6 +30,7 @@ export function listRows(challans, parties) {
         meters: m,
         rate,
         amount,
+        gst: amount == null ? null : Math.round((amount * pct) / 100),
         bill: c.bill || null,
       });
     });
@@ -40,13 +43,17 @@ export function listTotals(rows) {
   let meters = 0;
   let amount = 0;
   let noRate = 0;
+  let gst = 0;
+  const ids = new Set();
   for (const r of rows) {
     if (r.missing) continue;
+    ids.add(r.id);
     meters += r.meters;
     if (r.amount == null) noRate++;
     else amount += r.amount;
+    if (r.gst != null) gst += r.gst;
   }
-  return { meters: Math.round(meters * 100) / 100, amount, noRate };
+  return { meters: Math.round(meters * 100) / 100, amount, noRate, gst, challans: ids.size };
 }
 
 // Columns of the list in his default order (22 Dec 2026): bill no., bill date, tick, party, challan no., date, lot no.,
@@ -139,3 +146,37 @@ export function withMissing(rows, missing) {
   }
   return out;
 }
+
+// ---- date filter, like Vyapar's sale list: on the challan date ----
+export const PERIODS = ['all', 'today', 'week', 'month', 'lastMonth', 'year', 'custom'];
+
+const iso = (d) => d.toISOString().slice(0, 10);
+const day = (s) => new Date(s + 'T00:00:00Z');
+
+// { from, to } (inclusive 'YYYY-MM-DD', '' = open) for a period, today being 'YYYY-MM-DD' in India.
+// The week starts on Monday; the year is the financial year (from 1 April).
+export function periodRange(kind, today, custom = {}) {
+  const d = day(today);
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth();
+  switch (kind) {
+    case 'today':
+      return { from: today, to: today };
+    case 'week': {
+      const back = (d.getUTCDay() + 6) % 7;
+      return { from: iso(new Date(Date.UTC(y, m, d.getUTCDate() - back))), to: today };
+    }
+    case 'month':
+      return { from: iso(new Date(Date.UTC(y, m, 1))), to: today };
+    case 'lastMonth':
+      return { from: iso(new Date(Date.UTC(y, m - 1, 1))), to: iso(new Date(Date.UTC(y, m, 0))) };
+    case 'year':
+      return { from: iso(new Date(Date.UTC(m >= 3 ? y : y - 1, 3, 1))), to: today };
+    case 'custom':
+      return { from: custom.from || '', to: custom.to || '' };
+    default:
+      return { from: '', to: '' };
+  }
+}
+
+export const inRange = (date, { from, to }) => (!from || date >= from) && (!to || date <= to);

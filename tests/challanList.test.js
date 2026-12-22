@@ -25,8 +25,8 @@ test('one row per lot, with the party rate and amount', () => {
 
 test('totals add all meters and the amounts that have a rate', () => {
   const tot = listTotals(listRows(challans, parties));
-  assert.deepEqual(tot, { meters: 5750.5, amount: 904080, noRate: 1 });
-  assert.deepEqual(listTotals([]), { meters: 0, amount: 0, noRate: 0 });
+  assert.deepEqual(tot, { meters: 5750.5, amount: 904080, noRate: 1, gst: 0, challans: 2 });
+  assert.deepEqual(listTotals([]), { meters: 0, amount: 0, noRate: 0, gst: 0, challans: 0 });
 });
 
 import { sortRows, moveCell } from '../src/lib/challanList.js';
@@ -94,4 +94,37 @@ test('a missing challan shows as a blank line at its place, out of the totals', 
 test('bill date sorts like a date, no bill last', () => {
   const rows = [{ id: 'a', bill: { no: '1', date: '2026-12-05' } }, { id: 'b', bill: null }, { id: 'c', bill: { no: '2', date: '2026-11-30' } }];
   assert.deepEqual(sortRows(rows, 'billDate').map((r) => r.id), ['c', 'a', 'b']);
+});
+
+import { periodRange, inRange } from '../src/lib/challanList.js';
+import { xlsx } from '../src/lib/xlsx.js';
+test('date filter ranges, like Vyapar', () => {
+  const today = '2026-12-23'; // a Wednesday
+  assert.deepEqual(periodRange('today', today), { from: today, to: today });
+  assert.deepEqual(periodRange('week', today), { from: '2026-12-21', to: today });
+  assert.deepEqual(periodRange('month', today), { from: '2026-12-01', to: today });
+  assert.deepEqual(periodRange('lastMonth', today), { from: '2026-11-01', to: '2026-11-30' });
+  assert.deepEqual(periodRange('lastMonth', '2027-01-05'), { from: '2026-12-01', to: '2026-12-31' });
+  assert.deepEqual(periodRange('year', today), { from: '2026-04-01', to: today });
+  assert.deepEqual(periodRange('year', '2027-02-10'), { from: '2026-04-01', to: '2027-02-10' });
+  assert.deepEqual(periodRange('custom', today, { from: '2026-10-01' }), { from: '2026-10-01', to: '' });
+  assert.deepEqual(periodRange('all', today), { from: '', to: '' });
+  assert.ok(inRange('2026-11-15', periodRange('lastMonth', today)));
+  assert.ok(!inRange('2026-12-01', periodRange('lastMonth', today)));
+});
+test('GST and challan count in the totals', () => {
+  const parties = [{ id: 'p', name: 'P', itemRates: { a: [{ from: '2026-01-01', rate: 1.6 }] } }];
+  const rows = listRows([{ id: 'x', no: '1', date: '2026-12-01', party: 'P', lots: [{ lot: '1', quality: 'A', meters: 2813 }, { lot: '2', quality: 'A', meters: 2837.5 }] }], parties, () => 5);
+  const tot = listTotals(rows);
+  assert.equal(tot.amount, 904080);
+  assert.equal(tot.gst, 22504 + 22700);
+  assert.equal(tot.challans, 1);
+});
+test('the Excel file is a zip with the sheet', () => {
+  const b = xlsx([['Party', 'Meters'], ['Om & Sons', 12.5]]);
+  assert.equal(b[0], 0x50);
+  assert.equal(b[1], 0x4b);
+  const text = new TextDecoder().decode(b);
+  assert.ok(text.includes('Om &amp; Sons'));
+  assert.ok(text.includes('<v>12.5</v>'));
 });
