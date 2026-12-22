@@ -6,7 +6,7 @@ import { findParty } from '../lib/parties.js';
 import { QualitySelect, PickSelect } from './QualitySelect.jsx';
 import { nice, dmy } from '../lib/dates.js';
 import { meters, cleanMeters, inr } from '../lib/money.js';
-import { listRows, listTotals, sortRows, moveCell, cleanOrder, LIST_COLS } from '../lib/challanList.js';
+import { listRows, listTotals, sortRows, moveCell, cleanOrder, isCheckCol, LIST_COLS } from '../lib/challanList.js';
 import { route, go, say, confirmBox, Sheet, Field, Empty, PageHead, Seg } from './common.jsx';
 import { remember, lastUsed } from './lastChallan.js';
 import { ChallanTable, moveCol } from './ChallanTable.jsx';
@@ -38,7 +38,7 @@ export function ChallanRow({ c }) {
 // Ticks and red cells are review marks saved in the app (settings/review); the challans don't change.
 const COL_HEAD = { bill: 'cl.billNo', party: 'ch.party', no: 'tbl.no', date: 'ch.date', lot: 'ch.lot', item: 'ch.quality', pch: 'tbl.pch', meters: 'ch.meters', rate: 'bill.rate', amount: 'bill.amount' };
 const NUM_COL = new Set(['meters', 'rate', 'amount']);
-const ORDER_KEY = 'gt-list-cols-3'; // -3: orders saved before his default layout of 22 Dec are dropped
+const ORDER_KEY = 'gt-list-cols-4'; // -3: orders saved before his default layout of 22 Dec are dropped
 
 function loadListOrder() {
   try {
@@ -157,7 +157,7 @@ function ChallanList({ list }) {
     if ((e.key === ' ' || e.key === 'Spacebar') && mark) {
       e.preventDefault();
       const r = rows[mark.r];
-      if (cols[mark.c] === 'check') toggleCheck(r);
+      if (isCheckCol(cols[mark.c])) toggleCheck(r);
       else toggleRed(r, cols[mark.c]);
       return;
     }
@@ -185,7 +185,7 @@ function ChallanList({ list }) {
             <tr>
               {order.map((k) => {
                 const on = sort.key === k;
-                const isCheck = k === 'check';
+                const isCheck = isCheckCol(k);
                 return (
                   <th
                     data-col={k}
@@ -229,7 +229,7 @@ function ChallanList({ list }) {
               return (
                 <tr class={(r.first ? 'first' : '') + (ok ? ' checked' : '')} onDblClick={() => open(r.id)}>
                   {order.map((k, ci) => {
-                    if (k === 'check')
+                    if (isCheckCol(k))
                       return (
                         <td data-cell={ri + '-' + ci} class={'c-check' + at(ci)} onClick={() => setCell({ r: ri, c: ci })}>
                           <input type="checkbox" tabIndex={-1} checked={ok} aria-label={t('cl.check')} onClick={(e) => e.stopPropagation()} onChange={() => (setCell({ r: ri, c: ci }), toggleCheck(r))} />

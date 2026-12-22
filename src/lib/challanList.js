@@ -47,9 +47,11 @@ export function listTotals(rows) {
   return { meters: Math.round(meters * 100) / 100, amount, noRate };
 }
 
-// Columns of the list in his default order (22 Dec 2026): bill no., party, challan no., date, lot no.,
-// quality, party challan no., finish meters, the tick box, rate, amount. 'check' sorts by nothing.
-export const LIST_COLS = ['bill', 'party', 'no', 'date', 'lot', 'item', 'pch', 'meters', 'check', 'rate', 'amount'];
+// Columns of the list in his default order (22 Dec 2026): bill no., tick, party, challan no., date, lot no.,
+// quality, party challan no., finish meters, tick, rate, amount. The two tick boxes are one and the same
+// tick ('check' and 'check2'); they sort by nothing.
+export const LIST_COLS = ['bill', 'check', 'party', 'no', 'date', 'lot', 'item', 'pch', 'meters', 'check2', 'rate', 'amount'];
+export const isCheckCol = (k) => k === 'check' || k === 'check2';
 const NUMERIC = new Set(['meters', 'rate', 'amount']);
 const sortValue = (r, key) => (key === 'bill' ? (r.bill ? String(r.bill.no) : '') : r[key]);
 
@@ -58,7 +60,7 @@ const sortValue = (r, key) => (key === 'bill' ? (r.bill ? String(r.bill.no) : ''
 // After sorting, `first` marks the first row of each run of the same challan.
 export function sortRows(rows, key, dir = 'asc') {
   let out = rows;
-  if (key && key !== 'check' && LIST_COLS.includes(key)) {
+  if (key && !isCheckCol(key) && LIST_COLS.includes(key)) {
     const sign = dir === 'desc' ? -1 : 1;
     out = rows
       .map((r, i) => ({ r, i }))

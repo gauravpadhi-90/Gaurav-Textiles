@@ -69,8 +69,9 @@ test('a saved column order is cleaned', () => {
   assert.equal(o.length, LIST_COLS.length);
 });
 
-test('his default column order, with the tick box after the meters', () => {
-  assert.deepEqual(LIST_COLS, ['bill', 'party', 'no', 'date', 'lot', 'item', 'pch', 'meters', 'check', 'rate', 'amount']);
+test('his default column order, with a tick box before the party and after the meters', () => {
+  assert.deepEqual(LIST_COLS, ['bill', 'check', 'party', 'no', 'date', 'lot', 'item', 'pch', 'meters', 'check2', 'rate', 'amount']);
+  assert.deepEqual(sortRows(rowsOf([{ id: 'a' }, { id: 'b' }]), 'check2').map((r) => r.id), ['a', 'b']);
   const rows = rowsOf([{ id: 'a', bill: { no: '12' } }, { id: 'b' }, { id: 'c', bill: { no: '9' } }]);
   assert.deepEqual(sortRows(rows, 'bill').map((r) => r.id), ['c', 'a', 'b'], 'bill no. in number order, no bill last');
   assert.deepEqual(sortRows(rows, 'check').map((r) => r.id), ['a', 'b', 'c'], 'the tick column does not sort');
