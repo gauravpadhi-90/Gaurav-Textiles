@@ -799,6 +799,18 @@ textarea:focus {
   overflow-x: auto;
 }
 /* ---------- challan list (table) ---------- */
+.ch-list th,
+.ch-list td {
+  padding: 3px 8px;
+  line-height: 1.25;
+}
+.ch-list th {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.ch-list .tag {
+  padding: 0 5px;
+}
 .page.wide {
   max-width: none;
 }
@@ -840,8 +852,10 @@ textarea:focus {
   width: 1%;
 }
 .ch-list .c-check input {
-  width: 18px;
-  height: 18px;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  vertical-align: middle;
   cursor: pointer;
 }
 .ch-list tr.checked td.c-check {
