@@ -27,3 +27,35 @@ test('totals add all meters and the amounts that have a rate', () => {
   assert.deepEqual(tot, { meters: 5750.5, amount: 904080, noRate: 1 });
   assert.deepEqual(listTotals([]), { meters: 0, amount: 0, noRate: 0 });
 });
+
+import { sortRows, moveCell } from '../src/lib/challanList.js';
+
+const rowsOf = (list) => list.map((x, i) => ({ id: x.id || String(i), party: x.party || '', lot: x.lot || '', meters: x.meters || 0, amount: x.amount ?? null, bill: x.bill || null, date: x.date || '' }));
+
+test('sorting by party, A to Z and back, ties keep their order', () => {
+  const rows = rowsOf([{ id: 'a', party: 'Om' }, { id: 'b', party: 'laxmi' }, { id: 'c', party: 'Om' }, { id: 'd', party: '' }]);
+  assert.deepEqual(sortRows(rows, 'party', 'asc').map((r) => r.id), ['b', 'a', 'c', 'd']);
+  assert.deepEqual(sortRows(rows, 'party', 'desc').map((r) => r.id), ['a', 'c', 'b', 'd'], 'empty stays last');
+  assert.deepEqual(sortRows(rows, null).map((r) => r.id), ['a', 'b', 'c', 'd'], 'no sort keeps the order');
+});
+
+test('lots sort in number order, meters and amounts as numbers, no rate last', () => {
+  const rows = rowsOf([{ id: 'a', lot: '10', meters: 900, amount: 5 }, { id: 'b', lot: '9', meters: 1000, amount: null }, { id: 'c', lot: '100', meters: 80, amount: 7 }]);
+  assert.deepEqual(sortRows(rows, 'lot').map((r) => r.lot), ['9', '10', '100']);
+  assert.deepEqual(sortRows(rows, 'meters', 'desc').map((r) => r.meters), [1000, 900, 80]);
+  assert.deepEqual(sortRows(rows, 'amount', 'desc').map((r) => r.id), ['c', 'a', 'b']);
+});
+
+test('first marks each new challan after sorting', () => {
+  const rows = rowsOf([{ id: 'x', lot: '2' }, { id: 'x', lot: '1' }, { id: 'y', lot: '3' }]);
+  assert.deepEqual(sortRows(rows, 'lot').map((r) => r.first), [true, false, true]);
+});
+
+test('arrow keys move the cell and stop at the edges', () => {
+  assert.deepEqual(moveCell(null, 'ArrowDown', 3, 4), { r: 0, c: 0 });
+  assert.deepEqual(moveCell({ r: 0, c: 0 }, 'ArrowDown', 3, 4), { r: 1, c: 0 });
+  assert.deepEqual(moveCell({ r: 0, c: 0 }, 'ArrowUp', 3, 4), { r: 0, c: 0 });
+  assert.deepEqual(moveCell({ r: 2, c: 3 }, 'ArrowRight', 3, 4), { r: 2, c: 3 });
+  assert.deepEqual(moveCell({ r: 2, c: 3 }, 'ArrowLeft', 3, 4), { r: 2, c: 2 });
+  assert.equal(moveCell({ r: 0, c: 0 }, 'Enter', 3, 4), null);
+});

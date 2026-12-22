@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'preact/hooks';
+import { useState, useMemo, useEffect, useRef } from 'preact/hooks';
 import { t } from '../i18n.js';
 import { challans, parties, saveChallan, deleteChallan, blankChallan, db } from '../store/index.js';
 import { search, totalMeters, partiesIn } from '../lib/challans.js';
@@ -6,7 +6,7 @@ import { findParty } from '../lib/parties.js';
 import { QualitySelect, PickSelect } from './QualitySelect.jsx';
 import { nice, dmy } from '../lib/dates.js';
 import { meters, cleanMeters, inr } from '../lib/money.js';
-import { listRows, listTotals } from '../lib/challanList.js';
+import { listRows, listTotals, sortRows, moveCell, LIST_COLS } from '../lib/challanList.js';
 import { route, go, say, confirmBox, Sheet, Field, Empty, PageHead, Seg } from './common.jsx';
 import { remember, lastUsed } from './lastChallan.js';
 import { ChallanTable } from './ChallanTable.jsx';
@@ -30,43 +30,94 @@ export function ChallanRow({ c }) {
 }
 
 // The challans as a table, one row per lot, like the Item Details sheet of the Vyapar
-// sale report. Tapping a row opens its challan.
+// sale report. Tap a column name to sort by it (again to reverse). Click a cell to mark it,
+// arrow keys move the mark (for checking against the paper challans). Double-click a row,
+// or press Enter on the marked cell, to open its challan.
+const COL_HEAD = { date: 'ch.date', party: 'ch.party', item: 'bill.item', pch: 'tbl.pch', lot: 'ch.lot', no: 'tbl.no', meters: 'rp.meters', rate: 'bill.rate', amount: 'bill.amount', bill: 'ch.billed' };
+const NUM_COL = new Set(['meters', 'rate', 'amount']);
+
+function cellOf(r, k) {
+  switch (k) {
+    case 'date':
+      return dmy(r.date);
+    case 'no':
+      return <b>{r.no}</b>;
+    case 'meters':
+      return meters(r.meters);
+    case 'rate':
+      return r.rate == null ? <span class="tag wait">{t('tbl.noRateShort')}</span> : r.rate.toFixed(2);
+    case 'amount':
+      return r.amount == null ? '—' : inr(r.amount, { sign: false });
+    case 'bill':
+      return r.bill ? <span class="tag ok">{t('bill.no', { no: r.bill.no })}</span> : <span class="tag wait">{t('ch.unbilled')}</span>;
+    default:
+      return r[k];
+  }
+}
+
 function ChallanList({ list }) {
-  const rows = useMemo(() => listRows(list, parties.value), [list, parties.value]);
+  const [sort, setSort] = useState({ key: null, dir: 'asc' });
+  const [cell, setCell] = useState(null); // { r, c } of the marked cell
+  const box = useRef();
+  const base = useMemo(() => listRows(list, parties.value), [list, parties.value]);
+  const rows = useMemo(() => sortRows(base, sort.key, sort.dir), [base, sort]);
   const tot = listTotals(rows);
   const open = (id) => go('challans/' + encodeURIComponent(id));
+  const mark = cell && cell.r < rows.length ? cell : null;
+
+  const sortBy = (k) => setSort((s) => (s.key === k ? { key: k, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: 'asc' }));
+
+  // Keep the marked cell in view as the arrow keys move it.
+  useEffect(() => {
+    if (!mark || !box.current) return;
+    const td = box.current.querySelector(`[data-cell="${mark.r}-${mark.c}"]`);
+    if (td && td.scrollIntoView) td.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [mark && mark.r, mark && mark.c]);
+
+  function onKey(e) {
+    if (e.key === 'Enter' && mark) {
+      e.preventDefault();
+      open(rows[mark.r].id);
+      return;
+    }
+    if (e.key === 'Escape') return setCell(null);
+    const next = moveCell(mark, e.key, rows.length, LIST_COLS.length);
+    if (next) {
+      e.preventDefault();
+      setCell(next);
+    }
+  }
+
   return (
-    <div class="card table-wrap ch-list">
+    <>
+    <p class="tbl-help">{t('cl.help')}</p>
+    <div class="card table-wrap ch-list" ref={box} tabIndex={0} onKeyDown={onKey}>
       <table>
         <thead>
           <tr>
-            <th>{t('ch.date')}</th>
-            <th>{t('ch.party')}</th>
-            <th>{t('bill.item')}</th>
-            <th>{t('tbl.pch')}</th>
-            <th>{t('ch.lot')}</th>
-            <th>{t('tbl.no')}</th>
-            <th class="num">{t('rp.meters')}</th>
-            <th class="num">{t('bill.rate')}</th>
-            <th class="num">{t('bill.amount')}</th>
-            <th>{t('ch.billed')}</th>
+            {LIST_COLS.map((k) => {
+              const on = sort.key === k;
+              return (
+                <th class={(NUM_COL.has(k) ? 'num ' : '') + 'sortable' + (on ? ' sorted' : '')} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} onClick={() => sortBy(k)}>
+                  {t(COL_HEAD[k])}
+                  <span class="arrow">{on ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ' ↕'}</span>
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
-            <tr class={r.first ? 'first' : ''} tabIndex={0} onClick={() => open(r.id)} onKeyDown={(e) => e.key === 'Enter' && open(r.id)}>
-              <td>{dmy(r.date)}</td>
-              <td class="c-party">{r.party}</td>
-              <td>{r.item}</td>
-              <td>{r.pch}</td>
-              <td>{r.lot}</td>
-              <td>
-                <b>{r.no}</b>
-              </td>
-              <td class="num">{meters(r.meters)}</td>
-              <td class="num">{r.rate == null ? <span class="tag wait">{t('tbl.noRateShort')}</span> : r.rate.toFixed(2)}</td>
-              <td class="num">{r.amount == null ? '—' : inr(r.amount, { sign: false })}</td>
-              <td>{r.bill ? <span class="tag ok">{t('bill.no', { no: r.bill.no })}</span> : <span class="tag wait">{t('ch.unbilled')}</span>}</td>
+          {rows.map((r, ri) => (
+            <tr class={r.first ? 'first' : ''} onDblClick={() => open(r.id)}>
+              {LIST_COLS.map((k, ci) => (
+                <td
+                  data-cell={ri + '-' + ci}
+                  class={(NUM_COL.has(k) ? 'num' : '') + (k === 'party' ? ' c-party' : '') + (mark && mark.r === ri && mark.c === ci ? ' marked' : '')}
+                  onClick={() => setCell({ r: ri, c: ci })}
+                >
+                  {cellOf(r, k)}
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>
@@ -87,6 +138,7 @@ function ChallanList({ list }) {
         </tfoot>
       </table>
     </div>
+    </>
   );
 }
 
@@ -105,7 +157,7 @@ export function Challans() {
   const open = all.filter((c) => !c.bill).length;
 
   return (
-    <section class="page">
+    <section class="page wide">
       <PageHead title={t('ch.title')}>
         <button class="btn" onClick={() => go('challans/table')}>
           ▦ {t('ch.table')}

@@ -44,3 +44,41 @@ export function listTotals(rows) {
   }
   return { meters: Math.round(meters * 100) / 100, amount, noRate };
 }
+
+// Columns of the list, in order, and the value each one sorts by.
+export const LIST_COLS = ['date', 'party', 'item', 'pch', 'lot', 'no', 'meters', 'rate', 'amount', 'bill'];
+const NUMERIC = new Set(['meters', 'rate', 'amount']);
+const sortValue = (r, key) => (key === 'bill' ? (r.bill ? String(r.bill.no) : '') : r[key]);
+
+// Rows sorted by one column, 'asc' or 'desc'. Text sorts A to Z with numbers in number order
+// (lot 9 before lot 10); empty cells and missing rates go last either way. Ties keep their order.
+// After sorting, `first` marks the first row of each run of the same challan.
+export function sortRows(rows, key, dir = 'asc') {
+  let out = rows;
+  if (key && LIST_COLS.includes(key)) {
+    const sign = dir === 'desc' ? -1 : 1;
+    out = rows
+      .map((r, i) => ({ r, i }))
+      .sort((a, b) => {
+        const x = sortValue(a.r, key);
+        const y = sortValue(b.r, key);
+        const xe = x == null || x === '';
+        const ye = y == null || y === '';
+        if (xe || ye) return xe && ye ? a.i - b.i : xe ? 1 : -1;
+        const c = NUMERIC.has(key) ? x - y : String(x).localeCompare(String(y), 'en', { numeric: true, sensitivity: 'base' });
+        return c ? c * sign : a.i - b.i;
+      })
+      .map((p) => p.r);
+  }
+  return out.map((r, i) => ({ ...r, first: i === 0 || out[i - 1].id !== r.id }));
+}
+
+// The cell a key press moves to in a table of `rows` x `cols`; null for other keys.
+export function moveCell(cell, key, rows, cols) {
+  if (!rows || !cols) return null;
+  const d = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[key];
+  if (!d) return null;
+  if (!cell) return { r: 0, c: 0 };
+  const clamp = (v, n) => Math.max(0, Math.min(n - 1, v));
+  return { r: clamp(cell.r + d[0], rows), c: clamp(cell.c + d[1], cols) };
+}
