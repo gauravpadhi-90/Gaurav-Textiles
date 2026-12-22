@@ -798,6 +798,27 @@ textarea:focus {
 .table-wrap {
   overflow-x: auto;
 }
+/* ---------- challan list (table) ---------- */
+.ch-list tbody tr {
+  cursor: pointer;
+}
+.ch-list tbody tr:hover,
+.ch-list tbody tr:focus {
+  background: #fafaff;
+  outline: none;
+}
+.ch-list tbody tr.first td {
+  border-top: 1px solid #d6d8f0;
+}
+.ch-list td.c-party {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ch-list tfoot td {
+  background: var(--brand-soft);
+  border-bottom: 0;
+}
 table {
   border-collapse: collapse;
   width: 100%;

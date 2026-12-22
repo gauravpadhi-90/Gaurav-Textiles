@@ -4,8 +4,9 @@ import { challans, parties, saveChallan, deleteChallan, blankChallan, db } from 
 import { search, totalMeters, partiesIn } from '../lib/challans.js';
 import { findParty } from '../lib/parties.js';
 import { QualitySelect, PickSelect } from './QualitySelect.jsx';
-import { nice } from '../lib/dates.js';
-import { meters, cleanMeters } from '../lib/money.js';
+import { nice, dmy } from '../lib/dates.js';
+import { meters, cleanMeters, inr } from '../lib/money.js';
+import { listRows, listTotals } from '../lib/challanList.js';
 import { route, go, say, confirmBox, Sheet, Field, Empty, PageHead, Seg } from './common.jsx';
 import { remember, lastUsed } from './lastChallan.js';
 import { ChallanTable } from './ChallanTable.jsx';
@@ -25,6 +26,67 @@ export function ChallanRow({ c }) {
         {c.bill ? <span class="tag ok">{t('bill.no', { no: c.bill.no })}</span> : <span class="tag wait">{t('ch.unbilled')}</span>}
       </span>
     </a>
+  );
+}
+
+// The challans as a table, one row per lot, like the Item Details sheet of the Vyapar
+// sale report. Tapping a row opens its challan.
+function ChallanList({ list }) {
+  const rows = useMemo(() => listRows(list, parties.value), [list, parties.value]);
+  const tot = listTotals(rows);
+  const open = (id) => go('challans/' + encodeURIComponent(id));
+  return (
+    <div class="card table-wrap ch-list">
+      <table>
+        <thead>
+          <tr>
+            <th>{t('ch.date')}</th>
+            <th>{t('ch.party')}</th>
+            <th>{t('bill.item')}</th>
+            <th>{t('tbl.pch')}</th>
+            <th>{t('ch.lot')}</th>
+            <th>{t('tbl.no')}</th>
+            <th class="num">{t('rp.meters')}</th>
+            <th class="num">{t('bill.rate')}</th>
+            <th class="num">{t('bill.amount')}</th>
+            <th>{t('ch.billed')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr class={r.first ? 'first' : ''} tabIndex={0} onClick={() => open(r.id)} onKeyDown={(e) => e.key === 'Enter' && open(r.id)}>
+              <td>{dmy(r.date)}</td>
+              <td class="c-party">{r.party}</td>
+              <td>{r.item}</td>
+              <td>{r.pch}</td>
+              <td>{r.lot}</td>
+              <td>
+                <b>{r.no}</b>
+              </td>
+              <td class="num">{meters(r.meters)}</td>
+              <td class="num">{r.rate == null ? <span class="tag wait">{t('tbl.noRateShort')}</span> : r.rate.toFixed(2)}</td>
+              <td class="num">{r.amount == null ? '—' : inr(r.amount, { sign: false })}</td>
+              <td>{r.bill ? <span class="tag ok">{t('bill.no', { no: r.bill.no })}</span> : <span class="tag wait">{t('ch.unbilled')}</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colSpan={6}>
+              <b>{t('ch.total')}</b>
+            </td>
+            <td class="num">
+              <b>{meters(tot.meters)}</b>
+            </td>
+            <td />
+            <td class="num">
+              <b>{inr(tot.amount)}</b>
+            </td>
+            <td />
+          </tr>
+        </tfoot>
+      </table>
+    </div>
   );
 }
 
@@ -64,12 +126,13 @@ export function Challans() {
           ]}
         />
       </div>
-      <div class="card list">
-        {list.slice(0, 300).map((c) => (
-          <ChallanRow c={c} />
-        ))}
-        {!list.length ? <Empty>{all.length ? t('ch.noMatch') : t('ch.none')}</Empty> : null}
-      </div>
+      {list.length ? (
+        <ChallanList list={list.slice(0, 300)} />
+      ) : (
+        <div class="card list">
+          <Empty>{all.length ? t('ch.noMatch') : t('ch.none')}</Empty>
+        </div>
+      )}
       {id === 'new' ? <ChallanForm onClose={() => go('challans')} /> : null}
       {id === 'table' ? <ChallanTable onClose={() => go('challans')} /> : null}
       {editing ? <ChallanForm editing={editing} onClose={() => go('challans')} /> : null}
