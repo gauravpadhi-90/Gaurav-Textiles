@@ -142,12 +142,7 @@ function PartyForm({ editing, name, onClose }) {
             <input value={form.name} onInput={(e) => set('name', e.target.value)} />
           </Field>
           <Field label={t('pt.group')} hint={t('pt.groupHint')}>
-            <input list="group-names" value={form.group} onInput={(e) => set('group', e.target.value)} autocomplete="off" />
-            <datalist id="group-names">
-              {groups.value.map((g) => (
-                <option value={g} />
-              ))}
-            </datalist>
+            <GroupSelect value={form.group} onPick={(g) => set('group', g)} />
           </Field>
           <Field label={t('pt.gstin')} error={errors.gstin}>
             <input value={form.gstin} onInput={(e) => set('gstin', e.target.value.toUpperCase())} maxLength={15} autocapitalize="characters" />
@@ -233,5 +228,58 @@ function PartyForm({ editing, name, onClose }) {
         </div>
       </form>
     </Sheet>
+  );
+}
+
+// Group: picked from the groups already in use (A to Z), so one group is never spelt two ways.
+// "+ New group" at the bottom lets him type a new name; it then shows in the list.
+const NEW = '__new__';
+function GroupSelect({ value, onPick }) {
+  const [typing, setTyping] = useState(false);
+  const [text, setText] = useState('');
+  const list = [...groups.value].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+  const v = value || '';
+  const names = v && !list.some((g) => nameKey(g) === nameKey(v)) ? [...list, v].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })) : list;
+
+  function add() {
+    const n = text.replace(/\s+/g, ' ').trim();
+    if (!n) return setTyping(false);
+    const same = list.find((g) => nameKey(g) === nameKey(n)); // already there: use its spelling
+    onPick(same || n);
+    setText('');
+    setTyping(false);
+  }
+
+  if (typing)
+    return (
+      <div class="row">
+        <input
+          value={text}
+          placeholder={t('pt.newGroupName')}
+          onInput={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              add();
+            }
+          }}
+          autoFocus
+        />
+        <button type="button" class="btn primary" onClick={add}>
+          {t('pt.addGroup')}
+        </button>
+        <button type="button" class="btn ghost" onClick={() => setTyping(false)}>
+          {t('cancel')}
+        </button>
+      </div>
+    );
+  return (
+    <select value={names.find((g) => nameKey(g) === nameKey(v)) || ''} onChange={(e) => (e.target.value === NEW ? setTyping(true) : onPick(e.target.value))}>
+      <option value="">{t('pt.noGroup')}</option>
+      {names.map((g) => (
+        <option value={g}>{g}</option>
+      ))}
+      <option value={NEW}>+ {t('pt.newGroup')}</option>
+    </select>
   );
 }
