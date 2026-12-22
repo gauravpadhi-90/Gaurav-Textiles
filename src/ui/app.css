@@ -861,6 +861,22 @@ textarea:focus {
 .ch-list tr.checked td.c-check {
   background: #caecc8;
 }
+.ch-list tr.missing-row td {
+  background: #f9bebe;
+}
+.ch-list .tag.bad {
+  background: #fff;
+  color: var(--bad);
+}
+.ch-list .link-btn {
+  border: 0;
+  background: none;
+  color: var(--bad);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
 .ch-list tbody td.wrong {
   background: #f9bebe;
 }

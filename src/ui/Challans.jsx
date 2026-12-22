@@ -1,12 +1,12 @@
 import { useState, useMemo, useEffect, useRef } from 'preact/hooks';
 import { t } from '../i18n.js';
-import { challans, parties, saveChallan, deleteChallan, blankChallan, db, review, setReviewMark } from '../store/index.js';
-import { search, totalMeters, partiesIn } from '../lib/challans.js';
+import { challans, parties, saveChallan, deleteChallan, blankChallan, db, review, setReviewMark, setMissing } from '../store/index.js';
+import { search, totalMeters, partiesIn, noKey } from '../lib/challans.js';
 import { findParty } from '../lib/parties.js';
 import { QualitySelect, PickSelect } from './QualitySelect.jsx';
-import { nice, dmy } from '../lib/dates.js';
+import { nice, dmy, fyOf, todayIST } from '../lib/dates.js';
 import { meters, cleanMeters, inr } from '../lib/money.js';
-import { listRows, listTotals, sortRows, moveCell, cleanOrder, isCheckCol, LIST_COLS } from '../lib/challanList.js';
+import { listRows, listTotals, sortRows, moveCell, cleanOrder, isCheckCol, LIST_COLS, withMissing, missingKey } from '../lib/challanList.js';
 import { route, go, say, confirmBox, Sheet, Field, Empty, PageHead, Seg, More } from './common.jsx';
 import { remember, lastUsed } from './lastChallan.js';
 import { ChallanTable, moveCol } from './ChallanTable.jsx';
@@ -36,9 +36,9 @@ export function ChallanRow({ c }) {
 // - tick the box at the start of a row when it matches the paper (Space on the box does the same)
 // - double-click a row, or Enter, opens its challan
 // Ticks and red cells are review marks saved in the app (settings/review); the challans don't change.
-const COL_HEAD = { bill: 'cl.billNo', party: 'ch.party', no: 'tbl.no', date: 'ch.date', lot: 'ch.lot', item: 'ch.quality', pch: 'tbl.pch', meters: 'ch.meters', rate: 'bill.rate', amount: 'bill.amount' };
+const COL_HEAD = { bill: 'cl.billNo', billDate: 'cl.billDate', party: 'ch.party', no: 'tbl.no', date: 'ch.date', lot: 'ch.lot', item: 'ch.quality', pch: 'tbl.pch', meters: 'ch.meters', rate: 'bill.rate', amount: 'bill.amount' };
 const NUM_COL = new Set(['meters', 'rate', 'amount']);
-const ORDER_KEY = 'gt-list-cols-4'; // -3: orders saved before his default layout of 22 Dec are dropped
+const ORDER_KEY = 'gt-list-cols-5'; // -3: orders saved before his default layout of 22 Dec are dropped
 
 function loadListOrder() {
   try {
@@ -62,6 +62,8 @@ function cellOf(r, k) {
       return r.amount == null ? '—' : inr(r.amount, { sign: false });
     case 'bill':
       return r.bill ? <b>{r.bill.no}</b> : '';
+    case 'billDate':
+      return r.bill && r.bill.date ? dmy(r.bill.date) : '';
     default:
       return r[k];
   }
@@ -75,19 +77,26 @@ function ChallanList({ list }) {
   const box = useRef();
   const dragged = useRef(false);
   const base = useMemo(() => listRows(list, parties.value), [list, parties.value]);
-  const rows = useMemo(() => sortRows(base, sort.key, sort.dir), [base, sort]);
-  const tot = listTotals(rows);
   const marks = review.value;
+  const rows = useMemo(() => sortRows(withMissing(base, marks.missing), sort.key, sort.dir), [base, marks.missing, sort]);
+  const tot = listTotals(rows);
+  const [adding, setAdding] = useState(false);
   const checks = marks.checks || {};
   const red = marks.red || {};
   const cols = order;
   const open = (id) => go('challans/' + encodeURIComponent(id));
   const mark = cell && cell.r < rows.length ? cell : null;
-  const done = rows.filter((r) => checks[r.key]).length;
+  const real = rows.filter((r) => !r.missing);
+  const done = real.filter((r) => checks[r.key]).length;
 
   const toggle = (kind, key, now) => setReviewMark(kind, key, !now).catch(() => say(t('saveFailed'), 'bad'));
   const toggleCheck = (r) => toggle('checks', r.key, checks[r.key]);
   const toggleRed = (r, k) => toggle('red', r.key + '~' + k, red[r.key + '~' + k]);
+
+  async function removeMissing(r) {
+    if (!(await confirmBox(t('cl.removeMissingAsk', { no: r.no }), t('cl.removeMissing')))) return;
+    setMissing(r.mkey, false).catch(() => say(t('saveFailed'), 'bad'));
+  }
 
   const sortBy = (k) => {
     if (dragged.current) return;
@@ -151,12 +160,13 @@ function ChallanList({ list }) {
   function onKey(e) {
     if (e.key === 'Enter' && mark) {
       e.preventDefault();
-      open(rows[mark.r].id);
+      if (!rows[mark.r].missing) open(rows[mark.r].id);
       return;
     }
     if ((e.key === ' ' || e.key === 'Spacebar') && mark) {
       e.preventDefault();
       const r = rows[mark.r];
+      if (r.missing) return;
       if (isCheckCol(cols[mark.c])) toggleCheck(r);
       else toggleRed(r, cols[mark.c]);
       return;
@@ -172,6 +182,9 @@ function ChallanList({ list }) {
   return (
     <>
       <p class="tbl-help">
+        <button type="button" class="btn" onClick={() => setAdding(true)}>
+          + {t('cl.addMissing')}
+        </button>{' '}
         {t('cl.help')}{' '}
         {order.join() !== LIST_COLS.join() ? (
           <button type="button" class="btn ghost" onClick={() => setOrder(LIST_COLS)}>
@@ -189,7 +202,7 @@ function ChallanList({ list }) {
                 return (
                   <th
                     data-col={k}
-                    title={isCheck ? t('cl.checked', { n: done, of: rows.length }) : undefined}
+                    title={isCheck ? t('cl.checked', { n: done, of: real.length }) : undefined}
                     class={(isCheck ? 'c-check ' : '') + (NUM_COL.has(k) ? 'num ' : '') + (isCheck ? '' : 'sortable') + (on ? ' sorted' : '') + (drag && drag.from === k ? ' dragging' : '') + (drag && drag.over === k && drag.from !== k ? ' drop-here' : '')}
                     aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
                     onClick={() => !isCheck && sortBy(k)}
@@ -209,7 +222,7 @@ function ChallanList({ list }) {
                     </span>{' '}
                     {isCheck ? (
                       <>
-                        ✓ {done}/{rows.length}
+                        ✓ {done}/{real.length}
                       </>
                     ) : (
                       <>
@@ -226,6 +239,25 @@ function ChallanList({ list }) {
             {rows.map((r, ri) => {
               const ok = !!checks[r.key];
               const at = (ci) => (mark && mark.r === ri && mark.c === ci ? ' marked' : '');
+              if (r.missing)
+                return (
+                  <tr class="first missing-row">
+                    {order.map((k, ci) => (
+                      <td data-cell={ri + '-' + ci} class={at(ci).trim()} onClick={() => setCell({ r: ri, c: ci })}>
+                        {k === 'no' ? (
+                          <b>{r.no}</b>
+                        ) : k === 'party' ? (
+                          <>
+                            <span class="tag bad">{t('cl.missing')}</span>{' '}
+                            <button type="button" class="link-btn" onClick={(e) => (e.stopPropagation(), removeMissing(r))}>
+                              {t('cl.removeMissing')}
+                            </button>
+                          </>
+                        ) : null}
+                      </td>
+                    ))}
+                  </tr>
+                );
               return (
                 <tr class={(r.first ? 'first' : '') + (ok ? ' checked' : '')} onDblClick={() => open(r.id)}>
                   {order.map((k, ci) => {
@@ -260,7 +292,53 @@ function ChallanList({ list }) {
           </tfoot>
         </table>
       </div>
+      {adding ? <MissingForm onClose={() => setAdding(false)} /> : null}
     </>
+  );
+}
+
+// Adds a blank red line for a challan no. missing from the book (a review mark, not a challan).
+function MissingForm({ onClose }) {
+  const all = challans.value;
+  const years = useMemo(() => {
+    const ys = new Set(all.map((c) => fyOf(c.date)).filter(Boolean));
+    ys.add(fyOf(todayIST()));
+    return [...ys].sort().reverse();
+  }, [all]);
+  const [no, setNo] = useState('');
+  const [fy, setFy] = useState(fyOf(todayIST()));
+  const [err, setErr] = useState('');
+
+  function save() {
+    const n = String(no).trim();
+    if (!/^\d+$/.test(n)) return setErr(t('cl.missingNeedNo'));
+    if (all.some((c) => fyOf(c.date) === fy && noKey(c.no) === noKey(n))) return setErr(t('cl.missingThere', { no: n }));
+    setMissing(missingKey(fy, n), { no: n, fy }).catch(() => say(t('saveFailed'), 'bad'));
+    say(t('cl.missingAdded', { no: n }));
+    onClose();
+  }
+
+  return (
+    <Sheet title={t('cl.addMissing')} onClose={onClose}>
+      <div class="grid3">
+        <Field label={t('tbl.no')} error={err}>
+          <input inputmode="numeric" value={no} onInput={(e) => (setNo(e.target.value), setErr(''))} onKeyDown={(e) => e.key === 'Enter' && save()} />
+        </Field>
+        <Field label={t('cl.year')}>
+          <select value={fy} onChange={(e) => setFy(e.target.value)}>
+            {years.map((y) => (
+              <option value={y}>20{y}</option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      <div class="form-foot">
+        <span class="grow" />
+        <button class="btn primary" onClick={save}>
+          {t('cl.addMissing')}
+        </button>
+      </div>
+    </Sheet>
   );
 }
 

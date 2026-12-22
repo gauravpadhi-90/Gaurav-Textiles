@@ -70,9 +70,28 @@ test('a saved column order is cleaned', () => {
 });
 
 test('his default column order, with a tick box before the party and after the meters', () => {
-  assert.deepEqual(LIST_COLS, ['bill', 'check', 'party', 'no', 'date', 'lot', 'item', 'pch', 'meters', 'check2', 'rate', 'amount']);
+  assert.deepEqual(LIST_COLS, ['bill', 'billDate', 'check', 'party', 'no', 'date', 'lot', 'item', 'pch', 'meters', 'check2', 'rate', 'amount']);
   assert.deepEqual(sortRows(rowsOf([{ id: 'a' }, { id: 'b' }]), 'check2').map((r) => r.id), ['a', 'b']);
   const rows = rowsOf([{ id: 'a', bill: { no: '12' } }, { id: 'b' }, { id: 'c', bill: { no: '9' } }]);
   assert.deepEqual(sortRows(rows, 'bill').map((r) => r.id), ['c', 'a', 'b'], 'bill no. in number order, no bill last');
   assert.deepEqual(sortRows(rows, 'check').map((r) => r.id), ['a', 'b', 'c'], 'the tick column does not sort');
+});
+
+import { withMissing, missingKey } from '../src/lib/challanList.js';
+test('a missing challan shows as a blank line at its place, out of the totals', () => {
+  const ch = (id, no, date = '2026-12-10') => ({ id, no, date, meters: 100, amount: 160, missing: false });
+  const rows = [ch('c', '318'), ch('c', '318'), ch('b', '315'), ch('a', '314'), ch('old', '316', '2025-12-10')];
+  const k = missingKey('26-27', '316');
+  const out = withMissing(rows, { [k]: { no: '316', fy: '26-27' }, gone: false });
+  assert.deepEqual(out.map((r) => r.no), ['318', '318', '316', '315', '314', '316']);
+  assert.ok(out[2].missing);
+  assert.equal(listTotals(out).meters, 500);
+  assert.equal(withMissing(rows, { [missingKey('26-27', '315')]: { no: '315', fy: '26-27' } }).length, rows.length, 'no line once the challan is there');
+  assert.equal(withMissing(rows, { x: { no: '50', fy: '24-25' } }).length, rows.length, 'none of its year in the list');
+  const top = withMissing(rows, { y: { no: '320', fy: '26-27' } });
+  assert.equal(top[0].no, '320', 'above the highest when it is the newest');
+});
+test('bill date sorts like a date, no bill last', () => {
+  const rows = [{ id: 'a', bill: { no: '1', date: '2026-12-05' } }, { id: 'b', bill: null }, { id: 'c', bill: { no: '2', date: '2026-11-30' } }];
+  assert.deepEqual(sortRows(rows, 'billDate').map((r) => r.id), ['c', 'a', 'b']);
 });

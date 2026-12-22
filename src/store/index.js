@@ -44,6 +44,10 @@ export const review = computed(() => db.value.review || {});
 export function setReviewMark(kind, key, on) {
   return store.write([{ col: 'review', data: { [kind]: { [key]: !!on } } }]);
 }
+// A missing challan line: { no, fy } to add, false to remove (see lib/challanList.js).
+export function setMissing(key, value) {
+  return store.write([{ col: 'review', data: { missing: { [key]: value || false } } }]);
+}
 export const groups = computed(() => groupsOf(db.value.parties));
 export const toMake = computed(() => billsToMake(db.value.challans, db.value.parties, settings.value, items.value));
 export const made = computed(() => billsMade(db.value.challans));
